@@ -28,6 +28,7 @@ func New(db Database, users *access.Service, pages fs.FS) http.Handler {
 	a.financeRoutes(mux)
 	a.approvalRoutes(mux)
 	a.journalRoutes(mux)
+	a.ledgerRoutes(mux)
 	mux.HandleFunc("GET /api/health", health(db))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "This address does not exist.")
