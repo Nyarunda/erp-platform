@@ -89,7 +89,7 @@ The database holds the posting functions, row security and balances, so the fina
 
 **Finding a client's database.** The directory database holds only organisation codes, tenant numbers and database names. Sign-in starts from the code; the session cookie carries the number. The server opens a client's database when its first user arrives, and checks that its role is safe, its tables are up to date and it holds that client. `erp create-tenant` creates the database, and `erp migrate` updates all of them one by one. See [own databases](features/own-databases/requirements.md).
 
-**What it costs.** Every table change runs once for each client, connections are shared between fewer users, and there are no queries across clients. Connections are limited to 80 in all. A busy system with many active clients will need a larger PostgreSQL limit or a connection pooler; measure this in the hosting feature. One server role reaches every client's database for now, so decide in hosting whether each client gets an own database password.
+**What it costs.** Every table change runs once for each client, connections are shared between fewer users, and there are no queries across clients. Connections are limited to 80 in all. A busy system with many active clients will need a larger PostgreSQL limit or a connection pooler; measure this in the hosting feature. One server role reaches every client's database for now, so each client needs a separate database password before real clients go live. The hosting feature adds it.
 
 **Tenant setting.** Database connections are shared between requests. Set the tenant inside each transaction, for that transaction only, so that it can never carry over to the next request. A query without a tenant returns no rows. Test both.
 

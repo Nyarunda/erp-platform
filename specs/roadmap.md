@@ -51,7 +51,7 @@ The setup screens for each area are part of its feature. Items 1 to 21 together 
 - Cash forecast, staff expense claims, asset maintenance, and electronic invoicing by country
 - IFRS 18 and country statement layouts
 - Scheduled reports by email
-- Client-server installer and hosting, with HTTPS, the real network address of each user, scheduled backups of every client's database, connection limits, and a choice about own database passwords
+- Client-server installer and hosting, with HTTPS, the real network address of each user, scheduled backups of every client's database, connection limits, and a separate database password for each client. All of this is needed before the first real client goes live
 
 ## Owner decisions
 

@@ -31,4 +31,4 @@ On 30 December 2026 the owner decided that each client gets their own database. 
 | Question | Default if nobody answers |
 | --- | --- |
 | Keep `tenant_id` and row security? | Yes. The cost is small, and if a request ever reached the wrong database it would find nothing |
-| Does each client need an own database password? | Not yet. One server role reaches all client databases, so a break-in to the server itself could reach every client. Decide with hosting |
+| When does each client get a separate database password? | In the hosting feature, before real clients go live. Until then one server role reaches all client databases, so a break-in to the server itself could reach every client |
