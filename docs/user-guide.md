@@ -13,15 +13,43 @@ You need your organisation code, your email, your password and the 6-digit code 
 
 Open **Companies** and press **Add company**. Each company keeps its own books in its own currency.
 
+## Categories
+
+Open **Categories** and press **Add category**. Categories group accounts for reports, and all your companies share them.
+
+- **Kind** is asset, liability, equity, income or expense. Everything inside a category has the same kind.
+- **Cash flow statement** and **IFRS 18 class** tell the later reports where the category belongs. You can set them later.
+
+## Accounts
+
+Each company has its own accounts. Add at least one category first.
+
+1. Open **Accounts** and choose the company.
+2. Press **Add account**. Type the code and name, and choose the category.
+3. Select **Group** for a heading that only holds other accounts. For any other account, choose the **Type**, such as bank or receivable.
+4. Choose the group it belongs to under **Inside**, then press **Save**.
+
+To move an account, press **Change** and choose another group. To stop using one, clear **Can be used**. **Remove** works only while nothing uses the account. A **control account**, such as receivables, will be posted to by its own module only.
+
+## Dimensions
+
+A dimension is what you compare results by, such as branch, product or fund.
+
+1. Open **Dimensions**, press **Add dimension** and choose the companies that use it.
+2. Press **Add value** for each entry. Select **Group** for one that holds others, such as a region.
+
+Do not add single customers, members or students. They get their own records later. Moving a value to another group also changes which users can see it.
+
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts** and **Manage categories and dimensions**. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 
 1. Press **Add user** and type the name and email.
 2. Press **Add role**, then choose the role and either **All companies** or one company.
-3. Press **Save**, then **Copy link**. Send the link to the user privately, because anyone who has it can finish the set-up.
+3. To limit the role to one branch or region, choose it in the next box. The user then sees that value and everything inside it. For two branches, add the role twice.
+4. Press **Save**, then **Copy link**. Send the link to the user privately, because anyone who has it can finish the set-up.
 
 | To | Do this |
 | --- | --- |
@@ -33,4 +61,4 @@ You cannot change your own access, or give more access than you have. Keep at le
 
 ## Activity
 
-**Activity** shows sign-ins and changes to users, roles and companies. Nobody can change these records.
+**Activity** shows sign-ins and changes to users, roles, companies, accounts, categories and dimensions. Nobody can change these records.

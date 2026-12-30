@@ -11,7 +11,7 @@ const router = useRouter()
 const { busy, error, run } = useAction()
 
 const menu = computed(() =>
-  routes.filter((r) => r.meta?.menu && (!r.meta.permission || session.can(r.meta.permission))),
+  routes.filter((r) => r.meta?.menu && (!r.meta.permission || session.canIn(r.meta.permission))),
 )
 
 async function signOut() {

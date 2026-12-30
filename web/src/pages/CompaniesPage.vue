@@ -11,8 +11,8 @@ const companies = ref<Company[]>()
 const form = ref<Company>()
 
 async function load() {
-  companies.value = await call<Company[]>('GET', 'companies')
-  if (session.me) session.me.companies = companies.value
+  // The session keeps the user's companies too.
+  ;[companies.value] = await Promise.all([call<Company[]>('GET', 'companies'), session.load()])
 }
 onMounted(() => run(load))
 

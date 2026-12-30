@@ -136,7 +136,7 @@ func (p *person) do(need Need, work func(*Session) error) error {
 // must runs work that has to succeed.
 func (p *person) must(work func(*Session) error) {
 	p.w.t.Helper()
-	if err := p.do(Need{ChangesAccess: true}, work); err != nil {
+	if err := p.do(Need{ChangesSetup: true}, work); err != nil {
 		p.w.t.Fatal(err)
 	}
 }
@@ -186,6 +186,57 @@ func (p *person) colleague(name string, roles ...Assignment) *person {
 		return err
 	})
 	return p.w.setUp(link)
+}
+
+// branches adds the dimension Branch with a region, two branches in it and one outside, straight
+// into the database. The finance module, which manages them, is tested with the server.
+func (p *person) branches() map[string]int32 {
+	p.w.t.Helper()
+	admin := p.w.adminOf(p.organisation)
+	exec := func(sql string) {
+		p.w.t.Helper()
+		if _, err := admin.Exec(ctx, sql); err != nil {
+			p.w.t.Fatal(err)
+		}
+	}
+	exec(`WITH dimension AS (INSERT INTO dimensions (tenant_id, code, name)
+			SELECT tenant_id, 'BRANCH', 'Branch' FROM tenants RETURNING *)
+		INSERT INTO dimension_values (tenant_id, dimension_id, code, name, is_group)
+			SELECT tenant_id, dimension_id, v, v, v = 'COAST' FROM dimension, unnest(ARRAY['COAST', 'MSA', 'MLD', 'NBO']) v`)
+	exec(`UPDATE dimension_values v SET parent_id = r.value_id FROM dimension_values r
+		WHERE r.dimension_id = v.dimension_id AND r.code = 'COAST' AND v.code IN ('MSA', 'MLD')`)
+	rows, err := admin.Query(ctx, "SELECT code, value_id FROM dimension_values")
+	if err != nil {
+		p.w.t.Fatal(err)
+	}
+	ids := map[string]int32{}
+	var code string
+	var id int32
+	if _, err := pgx.ForEachRow(rows, []any{&code, &id}, func() error { ids[code] = id; return nil }); err != nil {
+		p.w.t.Fatal(err)
+	}
+	return ids
+}
+
+// fillFinance puts a row in every finance table.
+func (p *person) fillFinance(value int32) {
+	p.w.t.Helper()
+	_, err := p.w.adminOf(p.organisation).Exec(ctx, `
+		INSERT INTO account_categories (tenant_id, code, name, kind) SELECT tenant_id, 'CASH', 'Cash', 'asset' FROM tenants;
+		INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
+		  SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id);
+		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id)`)
+	if err != nil {
+		p.w.t.Fatal(err)
+	}
+	tenantID, _, _ := readToken(p.token)
+	err = p.w.s.db.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{value})
+		return err
+	})
+	if err != nil {
+		p.w.t.Fatal(err)
+	}
 }
 
 func wantRefusal(t *testing.T, err error, reason Reason, text string) {
@@ -421,7 +472,7 @@ func TestRolesLimitUsers(t *testing.T) {
 	admin := w.organisation("alpha")
 	first, second := admin.company("ONE"), admin.company("TWO")
 	viewer := admin.role("Viewer")
-	jane := admin.colleague("jane", Assignment{viewer, &first})
+	jane := admin.colleague("jane", Assignment{viewer, &first, nil})
 
 	for p := range permissions {
 		err := jane.do(Need{Permission: p}, func(*Session) error { t.Errorf("%s: the work ran", p); return nil })
@@ -444,7 +495,7 @@ func TestRolesLimitUsers(t *testing.T) {
 	auditor := admin.role("Second auditor", SeeActivity)
 	id := jane.id()
 	admin.must(func(s *Session) error {
-		return s.ChangeUser(id, User{Name: "Jane", Active: true, Roles: []Assignment{{auditor, nil}}})
+		return s.ChangeUser(id, User{Name: "Jane", Active: true, Roles: []Assignment{{auditor, nil, nil}}})
 	})
 	if err := jane.do(Need{Permission: SeeActivity}, func(*Session) error { return nil }); err != nil {
 		t.Error(err)
@@ -456,18 +507,131 @@ func TestOrganisationRoleNeedsAllCompanies(t *testing.T) {
 	admin := w.organisation("alpha")
 	company := admin.company("ONE")
 	for _, role := range []int32{admin.role("Administrator"), admin.role("Reader", SeeActivity)} {
-		err := admin.do(Need{ChangesAccess: true}, func(s *Session) error {
-			_, err := s.AddUser(User{Name: "Jane", Email: "jane@alpha.example", Roles: []Assignment{{role, &company}}})
+		err := admin.do(Need{ChangesSetup: true}, func(s *Session) error {
+			_, err := s.AddUser(User{Name: "Jane", Email: "jane@alpha.example", Roles: []Assignment{{role, &company, nil}}})
 			return err
 		})
 		wantRefusal(t, err, Invalid, "All companies")
 	}
 	viewer := admin.role("Viewer")
-	admin.colleague("jane", Assignment{viewer, &company})
-	err := admin.do(Need{ChangesAccess: true}, func(s *Session) error {
+	admin.colleague("jane", Assignment{viewer, &company, nil})
+	err := admin.do(Need{ChangesSetup: true}, func(s *Session) error {
 		return s.ChangeRole(viewer, Role{Name: "Viewer", Permissions: []string{string(SeeActivity)}})
 	})
 	wantRefusal(t, err, Invalid, "one company only")
+}
+
+func TestRoleLimitedToABranch(t *testing.T) {
+	w := newWorld(t)
+	admin := w.organisation("alpha")
+	branch := admin.branches()
+	one, two := admin.company("ONE"), admin.company("TWO")
+	reader := admin.role("Reader", SeeAccounts)
+	coast, nairobi := branch["COAST"], branch["NBO"]
+	jane := admin.colleague("jane", Assignment{reader, &one, &coast})
+
+	jane.must(func(s *Session) error {
+		for name, at := range map[string]Place{"the region": {one, coast}, "a branch in it": {one, branch["MSA"]}} {
+			if !s.Can(SeeAccounts, at) {
+				t.Errorf("cannot see %s", name)
+			}
+		}
+		for name, at := range map[string]Place{"another branch": {one, nairobi}, "the whole company": {one, 0},
+			"another company": {two, coast}, "all companies": {0, coast}, "everything": everywhere} {
+			if s.Can(SeeAccounts, at) {
+				t.Errorf("can see %s", name)
+			}
+		}
+		if !s.CanPartly(SeeAccounts, one) || !s.CanPartly(SeeAccounts, 0) || s.CanPartly(SeeAccounts, two) || s.CanPartly(ManageAccounts, one) {
+			t.Error("CanPartly is wrong")
+		}
+		me, err := s.Me()
+		if len(me.Permissions) != 0 || len(me.Companies) != 1 || !slices.Equal(me.Companies[0].Permissions, []Permission{SeeAccounts}) {
+			t.Errorf("got %+v", me)
+		}
+		return err
+	})
+	// A feature that does not think of limits refuses the user.
+	err := jane.do(Need{Permission: SeeAccounts, CompanyID: one}, func(*Session) error { t.Error("the work ran"); return nil })
+	wantRefusal(t, err, Forbidden, "permission")
+	if err := jane.do(Need{Permission: SeeAccounts, CompanyID: one, Partly: true}, func(*Session) error { return nil }); err != nil {
+		t.Error(err)
+	}
+
+	// Two limits add up, and a role without a limit opens everything.
+	msa, id := branch["MSA"], jane.id()
+	for _, c := range []struct {
+		roles   []Assignment
+		values  int
+		limited bool
+	}{
+		{[]Assignment{{reader, nil, &msa}, {reader, nil, &nairobi}}, 2, true},
+		{[]Assignment{{reader, nil, &msa}, {reader, &one, nil}}, 0, false},
+		{nil, 0, true},
+	} {
+		admin.must(func(s *Session) error { return s.ChangeUser(id, User{Name: "Jane", Active: true, Roles: c.roles}) })
+		jane.must(func(s *Session) error {
+			var dimension int32
+			if err := s.tx.QueryRow(ctx, "SELECT dimension_id FROM dimensions").Scan(&dimension); err != nil {
+				return err
+			}
+			if values, limited := s.Values(SeeAccounts, dimension); len(values) != c.values || limited != c.limited {
+				t.Errorf("%v: got %v, %v", c.roles, values, limited)
+			}
+			return nil
+		})
+	}
+}
+
+func TestRolesThatCannotBeLimited(t *testing.T) {
+	w := newWorld(t)
+	admin := w.organisation("alpha")
+	nairobi := admin.branches()["NBO"]
+	give := func(role, value int32) error {
+		return admin.do(Need{ChangesSetup: true}, func(s *Session) error {
+			_, err := s.AddUser(User{Name: "Jane", Email: "jane@alpha.example", Roles: []Assignment{{role, nil, &value}}})
+			return err
+		})
+	}
+	for _, role := range []int32{admin.role("Administrator"), admin.role("Accountant", ManageAccounts), admin.role("Auditor 2", SeeActivity)} {
+		wantRefusal(t, give(role, nairobi), Invalid, "cannot be limited")
+	}
+	reader := admin.role("Reader", SeeAccounts)
+	wantRefusal(t, give(reader, 999), Invalid, "does not exist")
+	if err := give(reader, nairobi); err != nil {
+		t.Fatal(err)
+	}
+	err := admin.do(Need{ChangesSetup: true}, func(s *Session) error {
+		return s.ChangeRole(reader, Role{Name: "Reader", Permissions: []string{string(ManageAccounts)}})
+	})
+	wantRefusal(t, err, Invalid, "one branch or other value only")
+}
+
+func TestLimitsCannotBeWidened(t *testing.T) {
+	w := newWorld(t)
+	admin := w.organisation("alpha")
+	branch := admin.branches()
+	one, two := admin.company("ONE"), admin.company("TWO")
+	coast, msa, nairobi := branch["COAST"], branch["MSA"], branch["NBO"]
+	helper, reader, accountant := admin.role("Helper", ManageUsers), admin.role("Reader", SeeAccounts), admin.role("Accountant", ManageAccounts)
+	jane := admin.colleague("jane", Assignment{helper, nil, nil}, Assignment{reader, &one, &coast})
+	omar := admin.colleague("omar", Assignment{reader, &one, nil}).id()
+
+	for name, given := range map[string]Assignment{
+		"another branch": {reader, &one, &nairobi}, "no limit": {reader, &one, nil}, "another company": {reader, &two, &msa},
+		"all companies": {reader, nil, &msa}, "a larger role": {accountant, &one, nil},
+	} {
+		err := jane.do(Need{ChangesSetup: true}, func(s *Session) error {
+			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{given}})
+			return err
+		})
+		if refusal, ok := errors.AsType[*Refusal](err); !ok || refusal.Reason != Forbidden {
+			t.Errorf("%s: got %v, want it refused", name, err)
+		}
+	}
+	err := jane.do(Need{ChangesSetup: true}, func(s *Session) error { return s.ChangeUser(omar, User{Name: "Omar"}) })
+	wantRefusal(t, err, Forbidden, "more access than you")
+	jane.colleague("lee", Assignment{reader, &one, &msa})
 }
 
 func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
@@ -476,16 +640,16 @@ func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
 	administrator := admin.role("Administrator")
 	helper := admin.role("Helper", ManageUsers, ManageRoles)
 	reader := admin.role("Reader", SeeActivity)
-	jane := admin.colleague("jane", Assignment{helper, nil})
+	jane := admin.colleague("jane", Assignment{helper, nil, nil})
 	adminID, janeID := admin.id(), jane.id()
 
 	for name, work := range map[string]func(*Session) error{
 		"give Administrator": func(s *Session) error {
-			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{administrator, nil}}})
+			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{administrator, nil, nil}}})
 			return err
 		},
 		"give a larger role": func(s *Session) error {
-			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{reader, nil}}})
+			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{reader, nil, nil}}})
 			return err
 		},
 		"change themselves":           func(s *Session) error { return s.ChangeUser(janeID, User{Name: "Jane", Active: true}) },
@@ -502,26 +666,26 @@ func TestNobodyGivesMoreThanTheyHave(t *testing.T) {
 		"remove a larger role": func(s *Session) error { return s.DeleteRole(reader) },
 		"change Administrator": func(s *Session) error { return s.ChangeRole(administrator, Role{Name: "Weak"}) },
 	} {
-		err := jane.do(Need{ChangesAccess: true}, work)
+		err := jane.do(Need{ChangesSetup: true}, work)
 		if refusal, ok := errors.AsType[*Refusal](err); !ok || refusal.Reason != Forbidden {
 			t.Errorf("%s: got %v, want it refused", name, err)
 		}
 	}
-	err := admin.do(Need{ChangesAccess: true}, func(s *Session) error { return s.ChangeRole(administrator, Role{Name: "Weak"}) })
+	err := admin.do(Need{ChangesSetup: true}, func(s *Session) error { return s.ChangeRole(administrator, Role{Name: "Weak"}) })
 	wantRefusal(t, err, Forbidden, "cannot be changed")
 }
 
 func TestAnAdministratorAlwaysRemains(t *testing.T) {
 	w := newWorld(t)
 	first := w.organisation("alpha")
-	second := first.colleague("jane", Assignment{first.role("Administrator"), nil})
+	second := first.colleague("jane", Assignment{first.role("Administrator"), nil, nil})
 	firstID, secondID := first.id(), second.id()
 
 	// The second starts while the first is still working.
 	started := make(chan struct{})
 	var group sync.WaitGroup
 	results := make([]error, 2)
-	need := Need{Permission: ManageUsers, ChangesAccess: true}
+	need := Need{Permission: ManageUsers, ChangesSetup: true}
 	group.Go(func() {
 		results[0] = first.do(need, func(s *Session) error {
 			err := s.ChangeUser(secondID, User{Name: "Jane"})
@@ -549,7 +713,7 @@ func TestInvalidInputIsExplained(t *testing.T) {
 	admin := w.organisation("alpha")
 	admin.company("ONE")
 	used := admin.role("Used")
-	admin.colleague("jane", Assignment{used, nil})
+	admin.colleague("jane", Assignment{used, nil, nil})
 	for text, work := range map[string]func(*Session) error{
 		"Another company has this code": func(s *Session) error { return s.AddCompany(Company{Code: "one", Name: "X", Currency: "KES"}) },
 		"company code":                  func(s *Session) error { return s.AddCompany(Company{Code: "a b", Name: "X", Currency: "KES"}) },
@@ -563,11 +727,11 @@ func TestInvalidInputIsExplained(t *testing.T) {
 		"full email":                  func(s *Session) error { _, err := s.AddUser(User{Name: "X", Email: "Jane <j@x.example>"}); return err },
 		"Enter a name":                func(s *Session) error { _, err := s.AddUser(User{Name: " ", Email: "x@alpha.example"}); return err },
 		"given twice": func(s *Session) error {
-			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{used, nil}, {used, nil}}})
+			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{{used, nil, nil}, {used, nil, nil}}})
 			return err
 		},
 	} {
-		wantRefusal(t, admin.do(Need{ChangesAccess: true}, work), Invalid, text)
+		wantRefusal(t, admin.do(Need{ChangesSetup: true}, work), Invalid, text)
 	}
 }
 
@@ -575,7 +739,7 @@ func TestActivityIsRecordedAndFixed(t *testing.T) {
 	w := newWorld(t)
 	admin := w.organisation("alpha")
 	admin.company("ONE")
-	admin.colleague("jane", Assignment{admin.role("Viewer"), nil})
+	admin.colleague("jane", Assignment{admin.role("Viewer"), nil, nil})
 	bad := admin.details()
 	bad.Password = "another long password"
 	_, _ = w.s.SignIn(ctx, bad)
@@ -609,7 +773,7 @@ func TestActivityIsRecordedAndFixed(t *testing.T) {
 func TestTenantsAreSeparate(t *testing.T) {
 	w := newWorld(t)
 	alpha, beta := w.organisation("alpha"), w.organisation("beta")
-	ids := map[*person][3]int32{}
+	ids, values := map[*person][3]int32{}, map[*person]int32{}
 	for i, p := range []*person{alpha, beta} {
 		if i == 1 { // the second gets other numbers, so that a number shows whose it is
 			for _, code := range []string{"A", "B", "C"} {
@@ -617,11 +781,20 @@ func TestTenantsAreSeparate(t *testing.T) {
 				p.role("Extra " + code)
 				p.colleague("extra" + strings.ToLower(code))
 			}
+			_, err := w.adminOf("beta").Exec(ctx, `WITH d AS (INSERT INTO dimensions (tenant_id, code, name)
+				SELECT tenant_id, 'EXTRA', 'Extra' FROM tenants RETURNING *)
+				INSERT INTO dimension_values (tenant_id, dimension_id, code, name, is_group)
+				SELECT tenant_id, dimension_id, 'E' || n, 'Extra', false FROM d, generate_series(1, 5) n`)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		company := p.company("ONE")
 		role := p.role("Reader", SeeActivity)
-		jane := p.colleague("jane", Assignment{role, nil})
+		jane := p.colleague("jane", Assignment{role, nil, nil})
 		ids[p] = [3]int32{company, role, jane.id()}
+		values[p] = p.branches()["NBO"]
+		p.fillFinance(values[p])
 	}
 	alphaID, _, _ := readToken(alpha.token)
 	betaID, _, _ := readToken(beta.token)
@@ -635,7 +808,7 @@ func TestTenantsAreSeparate(t *testing.T) {
 		rows, _ := admin.Query(ctx, `SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace
 			AND relkind IN ('r', 'p') AND relname <> 'goose_db_version'`)
 		tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil || len(tables) < 8 {
+		if err != nil || len(tables) < 15 {
 			t.Fatalf("tables %v, error %v", tables, err)
 		}
 		for _, table := range tables {
@@ -678,7 +851,15 @@ func TestTenantsAreSeparate(t *testing.T) {
 		func(s *Session) error { return s.ChangeUser(user, User{Name: "X"}) },
 		func(s *Session) error { _, err := s.ResetSignIn(user); return err },
 	} {
-		wantRefusal(t, alpha.do(Need{ChangesAccess: true}, work), NotFound, "does not exist")
+		wantRefusal(t, alpha.do(Need{ChangesSetup: true}, work), NotFound, "does not exist")
+	}
+	value := values[beta]
+	for _, given := range []Assignment{{role, nil, nil}, {ids[alpha][1], &company, nil}, {ids[alpha][1], nil, &value}} {
+		err := alpha.do(Need{ChangesSetup: true}, func(s *Session) error {
+			_, err := s.AddUser(User{Name: "X", Email: "x@alpha.example", Roles: []Assignment{given}})
+			return err
+		})
+		wantRefusal(t, err, Invalid, "does not exist")
 	}
 
 	// A session or link with another client's number in front finds nothing.

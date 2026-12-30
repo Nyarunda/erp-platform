@@ -61,6 +61,8 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
 | Sign-in | Organisation code, email, password and a phone code for every user, in one step | A stolen password is not enough, and a wrong answer shows nothing | Built in item 2 |
 | Permissions | Fixed list in code; roles are each tenant's setup, given for all companies or for one | New clients need no code | Built in item 2 |
+| Limits by branch | A role is given for one dimension value and everything below it. A check for the whole company fails for a limited user | A feature that forgets about limits refuses, and does not show too much | Built in item 3 |
+| Accounts and categories | Accounts form a tree for each company; categories form one tree for the organisation. The category gives the kind | Reports keep working when a chart changes | Built in item 3 |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
 | Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Tested in roadmap item 1 |
@@ -125,4 +127,4 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 ## Not designed in detail yet
 
-Posting policy format, approval steps, country tax rules, bank file formats, access by branch and other dimension values, app installation and client-server deployment. Each gets its own feature spec.
+Posting policy format, approval steps, country tax rules, bank file formats, app installation and client-server deployment. Each gets its own feature spec.

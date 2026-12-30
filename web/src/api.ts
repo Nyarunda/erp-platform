@@ -51,8 +51,9 @@ export interface Me {
   userId: number
   name: string
   email: string
+  /** Held for the whole organisation. */
   permissions: string[]
-  companies: Company[]
+  companies: (Company & { permissions: string[] })[]
 }
 
 export interface Role {
@@ -66,6 +67,8 @@ export interface Assignment {
   roleId: number
   /** Empty means all companies. */
   companyId: number | null
+  /** Limits the role to a dimension value and everything in it. Empty means no limit. */
+  valueId: number | null
 }
 
 export interface User {
@@ -84,6 +87,48 @@ export interface Setup {
   email: string
   secret: string
   address: string
+}
+
+export interface Category {
+  id: number
+  code: string
+  name: string
+  parentId: number | null
+  kind: string
+  cashFlowClass: string | null
+  ifrs18Class: string | null
+}
+
+export interface Account {
+  id: number
+  code: string
+  name: string
+  parentId: number | null
+  group: boolean
+  categoryId: number
+  type: string
+  /** Empty means the company's currency. */
+  currency: string | null
+  active: boolean
+  control: boolean
+}
+
+export interface Value {
+  id: number
+  dimensionId: number
+  code: string
+  name: string
+  parentId: number | null
+  group: boolean
+  active: boolean
+}
+
+export interface Dimension {
+  id: number
+  code: string
+  name: string
+  companyIds: number[]
+  values: Value[]
 }
 
 export interface Activity {

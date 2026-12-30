@@ -2,7 +2,7 @@
 
 One ERP platform for many kinds of business. The core covers finance, items, inventory, procurement, fixed assets, payables, receivables and budgets. Apps for SACCOs, insurance, schools and others are built around it as clients need them. Differences between clients are setup, not code.
 
-**State:** the foundation runs: a Go server, a first Vue page and the database setup. Organisations with their own databases, companies, users, roles and sign-in work. There are no finance features yet. To start it, see [docs/running.md](docs/running.md).
+**State:** the foundation runs: a Go server, a first Vue page and the database setup. Organisations with their own databases, companies, users, roles and sign-in work, and accounts, categories and dimensions can be set up. Nothing can be posted yet. To start it, see [docs/running.md](docs/running.md).
 
 | Read | For |
 | --- | --- |

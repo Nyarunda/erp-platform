@@ -26,18 +26,32 @@ const (
 	ManageUsers     Permission = "users.manage"
 	ManageRoles     Permission = "roles.manage"
 	SeeActivity     Permission = "activity.view"
+
+	SeeAccounts      Permission = "accounts.view"
+	ManageAccounts   Permission = "accounts.manage"
+	ManageDimensions Permission = "dimensions.manage"
 )
 
-// permissions lists every permission, and whether it can be limited to one company.
-var permissions = map[Permission]struct{ perCompany bool }{
-	ManageCompanies: {},
-	ManageUsers:     {},
-	ManageRoles:     {},
-	SeeActivity:     {},
+// permissions lists every permission, whether it can be limited to one company or to one
+// dimension value, and the permission that comes with it.
+var permissions = map[Permission]struct {
+	perCompany, perValue bool
+	includes             Permission
+}{
+	ManageCompanies:  {},
+	ManageUsers:      {},
+	ManageRoles:      {},
+	SeeActivity:      {},
+	SeeAccounts:      {perCompany: true, perValue: true},
+	ManageAccounts:   {perCompany: true, includes: SeeAccounts},
+	ManageDimensions: {includes: SeeAccounts},
 }
 
-// allCompanies stands for a role that is given for every company.
-const allCompanies int32 = 0
+// Place is where a permission counts: in one company or in all, and for one dimension value with
+// everything below it or without a limit. A zero stands for all.
+type Place struct{ CompanyID, ValueID int32 }
+
+var everywhere = Place{}
 
 // Reason tells the server how to answer a refused request.
 type Reason int
@@ -88,6 +102,7 @@ func New(db *database.Clients, key []byte) (*Service, error) {
 // scope is one transaction inside one tenant.
 type scope struct {
 	ctx      context.Context
+	tx       pgx.Tx
 	q        *accessdb.Queries
 	tenantID int32
 	userID   *int32 // who is acting; empty for a command on the server
@@ -111,7 +126,7 @@ type tenantDB interface {
 func inTenant(ctx context.Context, db tenantDB, tenantID int32, work func(*scope) error) error {
 	s := &scope{ctx: ctx, tenantID: tenantID}
 	err := db.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
-		s.q = accessdb.New(tx)
+		s.tx, s.q = tx, accessdb.New(tx)
 		return work(s)
 	})
 	if err != nil {
@@ -131,11 +146,21 @@ func inTenant(ctx context.Context, db tenantDB, tenantID int32, work func(*scope
 	return nil
 }
 
-// grant is one role that the user has, for one company or for all.
+// grant is one role that the user has, and where.
 type grant struct {
-	companyID     int32
+	Place
+	dimensionID   int32   // of the value that limits it
+	within        []int32 // the value that limits it and everything below
 	administrator bool
 	permissions   []string
+}
+
+func (g grant) allows(p Permission) bool {
+	return g.administrator || slices.Contains(g.permissions, string(p))
+}
+
+func (g grant) covers(at Place) bool {
+	return (g.CompanyID == 0 || g.CompanyID == at.CompanyID) && (g.ValueID == 0 || slices.Contains(g.within, at.ValueID))
 }
 
 // Session is a signed-in user during one request.
@@ -145,18 +170,43 @@ type Session struct {
 	grants []grant
 }
 
-// Can reports whether the user has the permission for a company.
-func (s *Session) Can(p Permission, companyID int32) bool {
+// Can reports whether the user has the permission in the whole place.
+func (s *Session) Can(p Permission, at Place) bool {
+	return slices.ContainsFunc(s.grants, func(g grant) bool { return g.covers(at) && g.allows(p) })
+}
+
+// CanPartly reports whether the user has the permission in a company, or in any company when it is
+// zero, even if only for some dimension values.
+func (s *Session) CanPartly(p Permission, companyID int32) bool {
 	return slices.ContainsFunc(s.grants, func(g grant) bool {
-		return (g.companyID == allCompanies || g.companyID == companyID) &&
-			(g.administrator || slices.Contains(g.permissions, string(p)))
+		return (companyID == 0 || g.CompanyID == 0 || g.CompanyID == companyID) && g.allows(p)
 	})
+}
+
+// Values returns the values of a dimension for which the user has the permission. When limited is
+// false the user has it for every value.
+func (s *Session) Values(p Permission, dimensionID int32) (values []int32, limited bool) {
+	for _, g := range s.grants {
+		if !g.allows(p) {
+			continue
+		}
+		if g.dimensionID != dimensionID {
+			return nil, false
+		}
+		values = append(values, g.within...)
+	}
+	return values, true
+}
+
+// LimitedIn reports whether any of the user's roles is limited to a value of the dimension.
+func (s *Session) LimitedIn(dimensionID int32) bool {
+	return slices.ContainsFunc(s.grants, func(g grant) bool { return g.dimensionID == dimensionID })
 }
 
 // CanSee reports whether the user has any role for a company.
 func (s *Session) CanSee(companyID int32) bool {
 	return slices.ContainsFunc(s.grants, func(g grant) bool {
-		return g.companyID == allCompanies || g.companyID == companyID
+		return g.CompanyID == 0 || g.CompanyID == companyID
 	})
 }
 
@@ -165,23 +215,27 @@ func (s *Session) isAdministrator() bool {
 }
 
 // covers reports whether the user's own access includes everything the role allows there.
-func (s *Session) covers(role accessdb.ListRolesRow, companyID int32) bool {
+func (s *Session) covers(role accessdb.ListRolesRow, at Place) bool {
 	if role.IsAdministrator {
 		return s.isAdministrator()
 	}
-	return s.CanSee(companyID) && s.holds(role.Permissions, companyID)
+	return s.CanSee(at.CompanyID) && s.holds(role.Permissions, at)
 }
 
-func (s *Session) holds(names []string, companyID int32) bool {
-	return !slices.ContainsFunc(names, func(p string) bool { return !s.Can(Permission(p), companyID) })
+func (s *Session) holds(names []string, at Place) bool {
+	return !slices.ContainsFunc(names, func(p string) bool { return !s.Can(Permission(p), at) })
 }
 
 // Need says what a request requires.
 type Need struct {
 	Permission Permission // empty: being signed in is enough
-	// ChangesAccess makes the request wait for other changes to users and roles in the tenant,
-	// so that its own check cannot be out of date.
-	ChangesAccess bool
+	CompanyID  int32      // the company that the request is about, if it is about one
+	// Partly accepts a user who has the permission for one company or for some dimension values
+	// only. The work must then limit what it returns.
+	Partly bool
+	// ChangesSetup makes the request wait for other changes to access and setup in the tenant,
+	// so that its own checks cannot be out of date.
+	ChangesSetup bool
 }
 
 // InSession checks the session and the permission, then does the work, all in one transaction.
@@ -191,8 +245,8 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		return errSignedOut
 	}
 	err := inTenant(ctx, s.db, tenantID, func(sc *scope) error {
-		if need.ChangesAccess {
-			if err := sc.q.LockAccess(ctx); err != nil {
+		if need.ChangesSetup {
+			if err := sc.q.LockSetup(ctx); err != nil {
 				return err
 			}
 		}
@@ -213,8 +267,17 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		if session.grants, err = sc.grantsOf(user.UserID); err != nil {
 			return err
 		}
-		if need.Permission != "" && !session.Can(need.Permission, allCompanies) {
+		if !session.meets(need) {
 			return refuse(Forbidden, "You do not have permission to do this.")
+		}
+		if need.CompanyID != 0 {
+			companies, err := sc.q.ListCompanies(ctx)
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(companies, func(c accessdb.ListCompaniesRow) bool { return c.CompanyID == need.CompanyID }) {
+				return refuse(NotFound, "This company does not exist.")
+			}
 		}
 		return work(session)
 	})
@@ -222,6 +285,16 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		return errSignedOut
 	}
 	return err
+}
+
+func (s *Session) meets(need Need) bool {
+	if need.Permission == "" {
+		return need.CompanyID == 0 || s.CanSee(need.CompanyID)
+	}
+	if need.Partly {
+		return s.CanPartly(need.Permission, need.CompanyID)
+	}
+	return s.Can(need.Permission, Place{CompanyID: need.CompanyID})
 }
 
 func (s *scope) grantsOf(userID int32) ([]grant, error) {
@@ -233,12 +306,36 @@ func (s *scope) grantsOf(userID int32) ([]grant, error) {
 	if err != nil {
 		return nil, err
 	}
+	var limits []int32
+	for _, a := range assignments {
+		if a.ValueID != nil {
+			limits = append(limits, *a.ValueID)
+		}
+	}
+	within := map[int32][]int32{}
+	if limits != nil {
+		rows, err := s.q.ListValuesWithin(s.ctx, limits)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range rows {
+			within[v.TopID] = append(within[v.TopID], v.ValueID)
+		}
+	}
 	var grants []grant
 	for _, a := range assignments {
 		role := roles[a.RoleID]
-		g := grant{administrator: role.IsAdministrator, permissions: role.Permissions}
+		g := grant{administrator: role.IsAdministrator, permissions: slices.Clone(role.Permissions)}
+		for _, p := range role.Permissions {
+			if also := permissions[Permission(p)].includes; also != "" {
+				g.permissions = append(g.permissions, string(also))
+			}
+		}
 		if a.CompanyID != nil {
-			g.companyID = *a.CompanyID
+			g.CompanyID = *a.CompanyID
+		}
+		if a.ValueID != nil {
+			g.ValueID, g.dimensionID, g.within = *a.ValueID, *a.DimensionID, within[*a.ValueID]
 		}
 		grants = append(grants, g)
 	}
@@ -263,8 +360,14 @@ type Me struct {
 	UserID       int32        `json:"userId"`
 	Name         string       `json:"name"`
 	Email        string       `json:"email"`
-	Permissions  []Permission `json:"permissions"`
-	Companies    []Company    `json:"companies"`
+	Permissions  []Permission `json:"permissions"` // held for the whole organisation
+	Companies    []MyCompany  `json:"companies"`
+}
+
+// MyCompany is a company with what the user may do there, even if only for some dimension values.
+type MyCompany struct {
+	Company
+	Permissions []Permission `json:"permissions"`
 }
 
 // Me describes the signed-in user.
@@ -277,12 +380,21 @@ func (s *Session) Me() (Me, error) {
 	if err != nil {
 		return Me{}, err
 	}
-	held := []Permission{}
+	mine := []MyCompany{}
+	for _, c := range companies {
+		mine = append(mine, MyCompany{c, held(func(p Permission) bool { return s.CanPartly(p, c.ID) })})
+	}
+	whole := held(func(p Permission) bool { return s.Can(p, everywhere) })
+	return Me{tenant.Name, s.user.UserID, s.user.Name, s.user.Email, whole, mine}, nil
+}
+
+func held(has func(Permission) bool) []Permission {
+	list := []Permission{}
 	for p := range permissions {
-		if s.Can(p, allCompanies) {
-			held = append(held, p)
+		if has(p) {
+			list = append(list, p)
 		}
 	}
-	slices.Sort(held)
-	return Me{tenant.Name, s.user.UserID, s.user.Name, s.user.Email, held, companies}, nil
+	slices.Sort(list)
+	return list
 }

@@ -88,7 +88,7 @@ type Role struct {
 
 // Roles lists the tenant's roles.
 func (s *Session) Roles() ([]Role, error) {
-	if !s.Can(ManageRoles, allCompanies) && !s.Can(ManageUsers, allCompanies) {
+	if !s.Can(ManageRoles, everywhere) && !s.Can(ManageUsers, everywhere) {
 		return nil, refuse(Forbidden, "You do not have permission to do this.")
 	}
 	rows, err := s.q.ListRoles(s.ctx)
@@ -115,15 +115,16 @@ func (s *Session) saveRole(id int32, r Role) error {
 	}
 	slices.Sort(r.Permissions)
 	r.Permissions = slices.Compact(r.Permissions)
-	wholeTenant := false
+	wholeTenant, anyValue := false, false
 	for _, p := range r.Permissions {
 		known, ok := permissions[Permission(p)]
 		if !ok {
 			return refuse(Invalid, "This permission does not exist.")
 		}
 		wholeTenant = wholeTenant || !known.perCompany
+		anyValue = anyValue || !known.perValue
 	}
-	if !s.holds(r.Permissions, allCompanies) {
+	if !s.holds(r.Permissions, everywhere) {
 		return refuse(Forbidden, "You cannot give a permission that you do not have.")
 	}
 	action := "role.added"
@@ -134,14 +135,15 @@ func (s *Session) saveRole(id int32, r Role) error {
 		if _, err := s.roleToChange(id); err != nil {
 			return err
 		}
-		if wholeTenant {
-			limited, err := s.q.RoleIsGivenForOneCompany(s.ctx, id)
-			if err != nil {
-				return err
-			}
-			if limited {
-				return refuse(Invalid, "Some users have this role for one company only, and these permissions apply to the whole organisation. Change those users first.")
-			}
+		limits, err := s.q.RoleLimits(s.ctx, id)
+		if err != nil {
+			return err
+		}
+		if wholeTenant && limits.ByCompany {
+			return refuse(Invalid, "Some users have this role for one company only, and these permissions apply to the whole organisation. Change those users first.")
+		}
+		if anyValue && limits.ByValue {
+			return refuse(Invalid, "Some users have this role for one branch or other value only, and these permissions cannot be limited in this way. Change those users first.")
 		}
 		if err := s.q.DeleteRolePermissions(s.ctx, id); err != nil {
 			return err
@@ -184,16 +186,18 @@ func (s *Session) roleToChange(id int32) (accessdb.ListRolesRow, error) {
 		return role, refuse(NotFound, "This role does not exist.")
 	case role.IsAdministrator:
 		return role, refuse(Forbidden, "The %s role cannot be changed.", role.Name)
-	case !s.holds(role.Permissions, allCompanies):
+	case !s.holds(role.Permissions, everywhere):
 		return role, refuse(Forbidden, "You cannot change a role that allows more than your own.")
 	}
 	return role, nil
 }
 
-// Assignment gives a user a role for one company, or for all when CompanyID is empty.
+// Assignment gives a user a role for one company, or for all when CompanyID is empty. ValueID
+// limits it to one dimension value, such as a branch, and everything below.
 type Assignment struct {
 	RoleID    int32  `json:"roleId"`
 	CompanyID *int32 `json:"companyId"`
+	ValueID   *int32 `json:"valueId"`
 }
 
 // User is a person who can sign in to the tenant.
@@ -218,7 +222,7 @@ func (s *Session) Users() ([]User, error) {
 	}
 	byUser := map[int32][]Assignment{}
 	for _, a := range assignments {
-		byUser[a.UserID] = append(byUser[a.UserID], Assignment{a.RoleID, a.CompanyID})
+		byUser[a.UserID] = append(byUser[a.UserID], Assignment{a.RoleID, a.CompanyID, a.ValueID})
 	}
 	users := []User{}
 	for _, u := range rows {
@@ -319,7 +323,7 @@ func (s *Session) userToChange(id int32) (accessdb.User, error) {
 		return user, err
 	}
 	for _, g := range grants {
-		if !s.covers(accessdb.ListRolesRow{IsAdministrator: g.administrator, Permissions: g.permissions}, g.companyID) {
+		if !s.covers(accessdb.ListRolesRow{IsAdministrator: g.administrator, Permissions: g.permissions}, g.Place) {
 			return user, refuse(Forbidden, "This user has more access than you, so you cannot change them.")
 		}
 	}
@@ -343,28 +347,47 @@ func (s *Session) assign(userID int32, assignments []Assignment) (string, error)
 	for _, c := range rows {
 		companies[c.CompanyID] = c.Code
 	}
+	values, err := s.q.ListValueNames(s.ctx)
+	if err != nil {
+		return "", err
+	}
+	limits := map[int32]string{}
+	for _, v := range values {
+		limits[v.ValueID] = v.DimensionName + " " + v.Name
+	}
 	var given []string
 	for _, a := range assignments {
 		role, ok := roles[a.RoleID]
 		if !ok {
 			return "", refuse(Invalid, "This role does not exist.")
 		}
-		companyID, place := allCompanies, "all companies"
+		at, place := everywhere, "all companies"
 		if a.CompanyID != nil {
-			companyID = *a.CompanyID
-			if place, ok = companies[companyID]; !ok {
+			at.CompanyID = *a.CompanyID
+			if place, ok = companies[at.CompanyID]; !ok {
 				return "", refuse(Invalid, "This company does not exist.")
 			}
 			if role.IsAdministrator || slices.ContainsFunc(role.Permissions, func(p string) bool { return !permissions[Permission(p)].perCompany }) {
 				return "", refuse(Invalid, "The role %s applies to the whole organisation. Choose All companies for it.", role.Name)
 			}
 		}
-		if !s.covers(role, companyID) {
+		if a.ValueID != nil {
+			at.ValueID = *a.ValueID
+			limit, ok := limits[at.ValueID]
+			if !ok {
+				return "", refuse(Invalid, "This dimension value does not exist.")
+			}
+			if role.IsAdministrator || slices.ContainsFunc(role.Permissions, func(p string) bool { return !permissions[Permission(p)].perValue }) {
+				return "", refuse(Invalid, "The role %s cannot be limited to a branch or other value. Choose No limit for it.", role.Name)
+			}
+			place += " and " + limit
+		}
+		if !s.covers(role, at) {
 			return "", refuse(Forbidden, "You cannot give the role %s, because it allows more than your own.", role.Name)
 		}
-		err := s.q.AddAssignment(s.ctx, accessdb.AddAssignmentParams{UserID: userID, RoleID: a.RoleID, CompanyID: a.CompanyID})
+		err := s.q.AddAssignment(s.ctx, accessdb.AddAssignmentParams{UserID: userID, RoleID: a.RoleID, CompanyID: a.CompanyID, ValueID: a.ValueID})
 		if err != nil {
-			return "", explain(err, "role_assignments_tenant_id_user_id_role_id_company_id_key", "The same role is given twice.")
+			return "", explain(err, "role_assignments_once", "The same role is given twice.")
 		}
 		given = append(given, role.Name+" for "+place)
 	}

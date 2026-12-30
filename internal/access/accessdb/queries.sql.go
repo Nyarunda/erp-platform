@@ -48,18 +48,24 @@ func (q *Queries) AddActivity(ctx context.Context, arg AddActivityParams) error 
 }
 
 const addAssignment = `-- name: AddAssignment :exec
-INSERT INTO role_assignments (tenant_id, user_id, role_id, company_id)
-VALUES (current_tenant_id(), $1, $2, $3)
+INSERT INTO role_assignments (tenant_id, user_id, role_id, company_id, value_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4)
 `
 
 type AddAssignmentParams struct {
 	UserID    int32
 	RoleID    int32
 	CompanyID *int32
+	ValueID   *int32
 }
 
 func (q *Queries) AddAssignment(ctx context.Context, arg AddAssignmentParams) error {
-	_, err := q.db.Exec(ctx, addAssignment, arg.UserID, arg.RoleID, arg.CompanyID)
+	_, err := q.db.Exec(ctx, addAssignment,
+		arg.UserID,
+		arg.RoleID,
+		arg.CompanyID,
+		arg.ValueID,
+	)
 	return err
 }
 
@@ -432,18 +438,19 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 }
 
 const listAssignments = `-- name: ListAssignments :many
-SELECT a.user_id, a.role_id, a.company_id, r.name AS role_name, c.code AS company_code
+SELECT a.user_id, a.role_id, a.company_id, a.value_id, v.dimension_id
 FROM role_assignments a JOIN roles r USING (tenant_id, role_id) LEFT JOIN companies c USING (tenant_id, company_id)
+  LEFT JOIN dimension_values v USING (tenant_id, value_id)
 WHERE $1::int IS NULL OR a.user_id = $1
-ORDER BY lower(r.name), c.code NULLS FIRST
+ORDER BY lower(r.name), c.code NULLS FIRST, v.code NULLS FIRST
 `
 
 type ListAssignmentsRow struct {
 	UserID      int32
 	RoleID      int32
 	CompanyID   *int32
-	RoleName    string
-	CompanyCode *string
+	ValueID     *int32
+	DimensionID *int32
 }
 
 func (q *Queries) ListAssignments(ctx context.Context, userID *int32) ([]ListAssignmentsRow, error) {
@@ -459,8 +466,8 @@ func (q *Queries) ListAssignments(ctx context.Context, userID *int32) ([]ListAss
 			&i.UserID,
 			&i.RoleID,
 			&i.CompanyID,
-			&i.RoleName,
-			&i.CompanyCode,
+			&i.ValueID,
+			&i.DimensionID,
 		); err != nil {
 			return nil, err
 		}
@@ -586,15 +593,80 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 	return items, nil
 }
 
-const lockAccess = `-- name: LockAccess :exec
+const listValueNames = `-- name: ListValueNames :many
+SELECT v.value_id, d.name AS dimension_name, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
+`
+
+type ListValueNamesRow struct {
+	ValueID       int32
+	DimensionName string
+	Name          string
+}
+
+func (q *Queries) ListValueNames(ctx context.Context) ([]ListValueNamesRow, error) {
+	rows, err := q.db.Query(ctx, listValueNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListValueNamesRow
+	for rows.Next() {
+		var i ListValueNamesRow
+		if err := rows.Scan(&i.ValueID, &i.DimensionName, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listValuesWithin = `-- name: ListValuesWithin :many
+WITH RECURSIVE within AS (
+  SELECT value_id AS top_id, value_id FROM dimension_values WHERE value_id = ANY ($1::int[])
+  UNION ALL
+  SELECT w.top_id, v.value_id FROM within w JOIN dimension_values v ON v.parent_id = w.value_id
+)
+SELECT top_id, value_id FROM within
+`
+
+type ListValuesWithinRow struct {
+	TopID   int32
+	ValueID int32
+}
+
+// Each of the values, with everything below it in the tree.
+func (q *Queries) ListValuesWithin(ctx context.Context, valueIds []int32) ([]ListValuesWithinRow, error) {
+	rows, err := q.db.Query(ctx, listValuesWithin, valueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListValuesWithinRow
+	for rows.Next() {
+		var i ListValuesWithinRow
+		if err := rows.Scan(&i.TopID, &i.ValueID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSetup = `-- name: LockSetup :exec
 
 SELECT pg_advisory_xact_lock(7302, current_tenant_id())
 `
 
 // Row security limits every query to the tenant of the transaction.
-// Changes to access in one tenant wait for each other until the transaction ends.
-func (q *Queries) LockAccess(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockAccess)
+// Changes to access and setup in one tenant wait for each other until the transaction ends.
+func (q *Queries) LockSetup(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockSetup)
 	return err
 }
 
@@ -612,15 +684,23 @@ func (q *Queries) RenameRole(ctx context.Context, arg RenameRoleParams) error {
 	return err
 }
 
-const roleIsGivenForOneCompany = `-- name: RoleIsGivenForOneCompany :one
-SELECT EXISTS (SELECT FROM role_assignments WHERE role_id = $1 AND company_id IS NOT NULL)
+const roleLimits = `-- name: RoleLimits :one
+SELECT coalesce(bool_or(company_id IS NOT NULL), false)::boolean AS by_company,
+  coalesce(bool_or(value_id IS NOT NULL), false)::boolean AS by_value
+FROM role_assignments WHERE role_id = $1
 `
 
-func (q *Queries) RoleIsGivenForOneCompany(ctx context.Context, roleID int32) (bool, error) {
-	row := q.db.QueryRow(ctx, roleIsGivenForOneCompany, roleID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type RoleLimitsRow struct {
+	ByCompany bool
+	ByValue   bool
+}
+
+// Whether the role is given to anyone for one company only, or for one dimension value only.
+func (q *Queries) RoleLimits(ctx context.Context, roleID int32) (RoleLimitsRow, error) {
+	row := q.db.QueryRow(ctx, roleLimits, roleID)
+	var i RoleLimitsRow
+	err := row.Scan(&i.ByCompany, &i.ByValue)
+	return i, err
 }
 
 const setTotpSecret = `-- name: SetTotpSecret :exec
