@@ -184,7 +184,7 @@ func TestApprovalFromStartToFinish(t *testing.T) {
 	r := o.sam.submit(d)
 	wantRefused(t, require(d), "waiting for approval")
 	wantRefused(t, o.sam.in(func(s *access.Session) error { _, err := approval.Submit(s, d, ""); return err }), "already waiting")
-	wantRefused(t, o.sam.in(func(s *access.Session) error { return approval.CheckFree(s, "test", o.company, "7") }), "cannot change")
+	wantRefused(t, o.sam.in(func(s *access.Session) error { return approval.Free(s, "test", o.company, "7", true) }), "cannot change")
 
 	seen := o.anna.read(r)
 	if !seen.MayAnswer || seen.Note != "Please look" || seen.Amount.String() != "100.5" || seen.Currency != "KES" || seen.Sender != "sam" ||
@@ -476,6 +476,37 @@ func TestSubstitutes(t *testing.T) {
 	if o.sam.read(both).Status != "approved" {
 		t.Error("not approved")
 	}
+}
+
+func TestPassingOnOneRequest(t *testing.T) {
+	o := newOffice(t)
+	o.flow(approval.Flow{Name: "All", Steps: []approval.Step{step("Both", 2, user(o.anna), user(o.ben))}})
+	r, other := o.sam.submit(o.paper("1", "10")), o.sam.submit(o.paper("2", "10"))
+	address := fmt.Sprintf("/api/approvals/%d/pass", r)
+	o.carl.refused("POST", address, approval.Addition{UserID: o.carl.id(), Reason: "x"}, 404, "does not exist")
+	o.sam.refused("POST", address, approval.Addition{UserID: o.carl.id(), Reason: "x"}, 403, "waits for you")
+	o.anna.refused("POST", address, approval.Addition{UserID: o.carl.id()}, 422, "Give a reason")
+	o.anna.refused("POST", address, approval.Addition{UserID: o.sam.id(), Reason: "x"}, 422, "did not work on this document")
+	o.anna.refused("POST", address, approval.Addition{UserID: o.ben.id(), Reason: "x"}, 422, "can answer already")
+	o.anna.save("POST", address, approval.Addition{UserID: o.carl.id(), Reason: "You know this supplier"})
+	if told := o.carl.unread(); len(told) != 1 || !strings.Contains(told[0], "Passed to you by anna: You know this supplier") {
+		t.Errorf("carl is told %v", told)
+	}
+	if got := o.carl.waiting(); !slices.Equal(got, []int32{r}) {
+		t.Errorf("only one request was passed on, got %v and not %d", got, other)
+	}
+	// anna and carl count as one of the two people.
+	o.carl.approve(r, 1)
+	o.anna.refused("POST", fmt.Sprintf("/api/approvals/%d/approve", r), approval.Reply{Step: 1}, 403, "cannot answer")
+	got := o.sam.read(r)
+	if got.Status != "waiting" || got.Steps[0].Answers[0].For != "anna" || len(got.Steps[0].Passes) != 1 || got.Steps[0].Passes[0].To != "carl" {
+		t.Errorf("got %+v", got)
+	}
+	o.ben.approve(r, 1)
+	if o.sam.read(r).Status != "approved" {
+		t.Error("not approved")
+	}
+	o.admin.recorded("approval.passed")
 }
 
 func TestSubstituteOfASubstitute(t *testing.T) {

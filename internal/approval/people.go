@@ -116,7 +116,7 @@ func (p *people) inOwnRight(approvers []approver, companyID int32, places [][]in
 }
 
 // mayAnswer returns everyone who can answer the request now, each with the user they answer for:
-// themselves, or someone who is away.
+// themselves, someone who is away, or someone who passed the request to them.
 func (p *people) mayAnswer(r request) map[int32]int32 {
 	may := map[int32]int32{}
 	if r.row.Status != waiting {
@@ -152,11 +152,20 @@ func (p *people) mayAnswer(r request) map[int32]int32 {
 			may[u] = u
 		}
 	}
+	helpers := func(user int32) []int32 {
+		list := slices.Clone(p.away[user])
+		for _, x := range r.passes {
+			if x.StepNo == r.row.StepNo && x.UserID == user {
+				list = append(list, x.ToUserID)
+			}
+		}
+		return list
+	}
 	for _, absent := range own {
 		// When the substitute is away too, theirs is asked as well.
 		seen := map[int32]bool{absent: true}
 		for ask := []int32{absent}; len(ask) > 0; ask = ask[1:] {
-			for _, u := range p.away[ask[0]] {
+			for _, u := range helpers(ask[0]) {
 				if seen[u] {
 					continue
 				}

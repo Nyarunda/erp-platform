@@ -174,8 +174,9 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"POST /api/companies/1/journals": false, "POST /api/companies/1/journals/1/reverse": false,
 	"GET /api/companies/1/journal-drafts": false, "POST /api/companies/1/journal-drafts": false,
 	"PUT /api/companies/1/journal-drafts/1": false, "DELETE /api/companies/1/journal-drafts/1": false,
-	"POST /api/companies/1/journal-drafts/1/post": false,
-	"GET /api/companies/1/journal-batches":        false, "POST /api/companies/1/journal-batches": false,
+	"POST /api/companies/1/journal-drafts/1/post": false, "POST /api/companies/1/journal-drafts/1/send": false,
+	"GET /api/companies/1/journal-approval": false,
+	"GET /api/companies/1/journal-batches":  false, "POST /api/companies/1/journal-batches": false,
 	"PUT /api/companies/1/journal-batches/1": false, "DELETE /api/companies/1/journal-batches/1": false,
 	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
 	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
@@ -187,7 +188,7 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 // personal is every address that any signed-in user may call, but that finds nothing for a user
 // without requests. The approval tests check who may use them.
 var personal = []string{
-	"GET /api/approvals", "GET /api/approvals/1", "POST /api/approvals/1/approve", "POST /api/approvals/1/reject", "POST /api/approvals/1/withdraw",
+	"GET /api/approvals", "GET /api/approvals/1", "POST /api/approvals/1/approve", "POST /api/approvals/1/reject", "POST /api/approvals/1/pass", "POST /api/approvals/1/withdraw",
 	"GET /api/substitutes", "POST /api/substitutes", "DELETE /api/substitutes/1", "GET /api/colleagues",
 	"GET /api/notifications", "GET /api/notifications/unread", "POST /api/notifications/read",
 }

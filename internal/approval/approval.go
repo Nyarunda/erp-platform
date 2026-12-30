@@ -1,6 +1,6 @@
 // Package approval decides who must approve a document, collects the answers and tells the people
 // who are waited for. Any module can use it: it registers its type of document, then calls Submit,
-// Require, Finish and CheckFree inside its own transactions.
+// Require, Finish and Free inside its own transactions.
 package approval
 
 import (
@@ -194,6 +194,9 @@ func Require(s *access.Session, d Document) error {
 	if live != nil && slices.Equal(live.ContentHash, d.hash()) {
 		return nil
 	}
+	if on, err := IsOn(s, d.Kind, d.CompanyID); err != nil || !on {
+		return err
+	}
 	everyone, err := loadPeople(s)
 	if err != nil {
 		return err
@@ -217,13 +220,30 @@ func Finish(s *access.Session, d Document, result string) error {
 	return queries(s).EndRequest(s.Context(), approvaldb.EndRequestParams{RequestID: live.RequestID, Status: finished, Result: result})
 }
 
-// CheckFree refuses while the document waits for approval. Call it before a change or removal.
-func CheckFree(s *access.Session, kind string, companyID int32, id string) error {
+// Free makes sure that a document may be changed or removed. It refuses while the document waits
+// for approval. An approval that was given does not count any more when the content changes.
+func Free(s *access.Session, kind string, companyID int32, id string, changes bool) error {
 	live, err := lockLive(s, Document{Kind: kind, CompanyID: companyID, ID: id})
-	if err != nil || live == nil || live.Status != waiting {
+	if err != nil || live == nil {
 		return err
 	}
-	return access.Refuse(access.Invalid, "This document is waiting for approval, so it cannot change. Withdraw it first.")
+	if live.Status == waiting {
+		return access.Refuse(access.Invalid, "This document is waiting for approval, so it cannot change. Withdraw it first.")
+	}
+	if !changes {
+		return nil
+	}
+	return queries(s).EndRequest(s.Context(), approvaldb.EndRequestParams{RequestID: live.RequestID, Status: outdated})
+}
+
+// IsOn reports whether some documents of this type need approval in the company.
+func IsOn(s *access.Session, kind string, companyID int32) (bool, error) {
+	flows, err := loadFlows(s, &kind)
+	return slices.ContainsFunc(flows, func(f Flow) bool { return f.counts(companyID) && len(f.Steps) > 0 }), err
+}
+
+func (f Flow) counts(companyID int32) bool {
+	return f.Active && (f.CompanyID == nil || *f.CompanyID == companyID)
 }
 
 // State is where the approval of a document stands.
@@ -271,7 +291,7 @@ func findFlow(s *access.Session, everyone *people, d Document) (*Flow, error) {
 	}
 	places := d.places()
 	for _, f := range flows {
-		if !f.Active || (f.CompanyID != nil && *f.CompanyID != d.CompanyID) || !f.fits(everyone, s.User(), d.CompanyID, d.Amount, places) {
+		if !f.counts(d.CompanyID) || !f.fits(everyone, s.User(), d.CompanyID, d.Amount, places) {
 			continue
 		}
 		f.Steps = slices.DeleteFunc(f.Steps, func(step Step) bool {

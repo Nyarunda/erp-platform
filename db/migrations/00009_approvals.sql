@@ -170,6 +170,22 @@ CREATE TABLE approval_answers (
 );
 CREATE INDEX approval_answers_user ON approval_answers (tenant_id, user_id, request_id);
 
+-- An approver passes one step of one request to a colleague, who then answers for them.
+CREATE TABLE approval_passes (
+  tenant_id  int         NOT NULL,
+  request_id int         NOT NULL,
+  step_no    int         NOT NULL,
+  user_id    int         NOT NULL, -- the approver
+  to_user_id int         NOT NULL,
+  reason     text        NOT NULL CHECK (reason <> ''),
+  passed_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, request_id, step_no, user_id, to_user_id),
+  FOREIGN KEY (tenant_id, request_id, step_no) REFERENCES approval_request_steps,
+  FOREIGN KEY (tenant_id, user_id) REFERENCES users,
+  FOREIGN KEY (tenant_id, to_user_id) REFERENCES users,
+  CHECK (to_user_id <> user_id)
+);
+
 CREATE TABLE notifications (
   tenant_id       int         NOT NULL,
   notification_id bigint      GENERATED ALWAYS AS IDENTITY,
@@ -194,7 +210,7 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['approval_flows', 'approval_steps', 'approval_step_approvers', 'user_managers', 'substitutes',
                            'approval_requests', 'approval_request_steps', 'approval_request_approvers', 'approval_answers',
-                           'notifications'] LOOP
+                           'approval_passes', 'notifications'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant ON %I USING (tenant_id = current_tenant_id())
@@ -208,10 +224,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON approval_flows, user_managers TO erp_app
 GRANT SELECT, INSERT, DELETE ON approval_steps, approval_step_approvers, substitutes, notifications TO erp_app;
 GRANT UPDATE (read_at) ON notifications TO erp_app;
 -- What was sent and what was answered never changes.
-GRANT SELECT, INSERT ON approval_requests, approval_request_steps, approval_request_approvers, approval_answers TO erp_app;
+GRANT SELECT, INSERT ON approval_requests, approval_request_steps, approval_request_approvers, approval_answers, approval_passes TO erp_app;
 GRANT UPDATE (status, step_no, step_since, reminded_at, ended_at, result) ON approval_requests TO erp_app;
 GRANT UPDATE (notified_at) ON approval_request_approvers TO erp_app;
 
 -- +goose Down
-DROP TABLE notifications, approval_answers, approval_request_approvers, approval_request_steps, approval_requests,
+DROP TABLE notifications, approval_passes, approval_answers, approval_request_approvers, approval_request_steps, approval_requests,
   substitutes, user_managers, approval_step_approvers, approval_steps, approval_flows;

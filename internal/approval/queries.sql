@@ -164,6 +164,14 @@ WHERE a.request_id = ANY (@request_ids::int[]) ORDER BY a.approver_id;
 SELECT request_id, step_no, user_id, for_user_id, is_approval, comment, answered_at FROM approval_answers
 WHERE request_id = ANY (@request_ids::int[]) ORDER BY answered_at, step_no;
 
+-- name: ListPasses :many
+SELECT request_id, step_no, user_id, to_user_id, reason, passed_at FROM approval_passes
+WHERE request_id = ANY (@request_ids::int[]) ORDER BY passed_at;
+
+-- name: AddPass :exec
+INSERT INTO approval_passes (tenant_id, request_id, step_no, user_id, to_user_id, reason)
+VALUES (current_tenant_id(), @request_id, @step_no, @user_id, @to_user_id, @reason);
+
 -- name: AddAnswer :exec
 INSERT INTO approval_answers (tenant_id, request_id, step_no, user_id, for_user_id, is_approval, comment)
 VALUES (current_tenant_id(), @request_id, @step_no, @user_id, @for_user_id, @is_approval, @comment);

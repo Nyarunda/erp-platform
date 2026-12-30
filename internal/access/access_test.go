@@ -230,6 +230,7 @@ const fillApprovals = `;
 	INSERT INTO approval_request_steps SELECT tenant_id, request_id, 1, 'X', 1 FROM approval_requests;
 	INSERT INTO approval_request_approvers (tenant_id, request_id, step_no, user_id, after_days) SELECT tenant_id, request_id, 1, sender_id, 0 FROM approval_requests;
 	INSERT INTO approval_answers (tenant_id, request_id, step_no, user_id, is_approval, comment) SELECT tenant_id, request_id, 1, sender_id, true, '' FROM approval_requests;
+	INSERT INTO approval_passes (tenant_id, request_id, step_no, user_id, to_user_id, reason) SELECT tenant_id, request_id, 1, user_id, manager_id, 'x' FROM approval_requests JOIN user_managers USING (tenant_id);
 	INSERT INTO notifications (tenant_id, user_id, subject, title, detail, link) SELECT tenant_id, user_id, 'x', 'X', '', '/x' FROM users`
 
 // fillFinance puts a row in every finance table.

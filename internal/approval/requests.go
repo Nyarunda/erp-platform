@@ -23,6 +23,7 @@ type request struct {
 	steps     []approvaldb.ListRequestStepsRow
 	approvers []approvaldb.ListRequestApproversRow
 	answers   []approvaldb.ListAnswersRow
+	passes    []approvaldb.ListPassesRow
 }
 
 func loadRequests(w access.Work, which approvaldb.ListRequestsParams) ([]request, error) {
@@ -64,6 +65,14 @@ func loadRequests(w access.Work, which approvaldb.ListRequestsParams) ([]request
 	for _, x := range answers {
 		r := &list[at[x.RequestID]]
 		r.answers = append(r.answers, x)
+	}
+	passes, err := q.ListPasses(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range passes {
+		r := &list[at[x.RequestID]]
+		r.passes = append(r.passes, x)
 	}
 	return list, nil
 }
@@ -122,6 +131,15 @@ type RequestStep struct {
 	RemindDays *int32            `json:"remindDays"`
 	Approvers  []RequestApprover `json:"approvers"`
 	Answers    []Answer          `json:"answers"`
+	Passes     []Pass            `json:"passes"`
+}
+
+// Pass says that an approver passed the step to a colleague.
+type Pass struct {
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
 }
 
 // RequestApprover is someone who is asked in a step.
@@ -157,7 +175,7 @@ func (r request) show(s *access.Session, p *people) Request {
 		out.EndedAt = &r.row.EndedAt.Time
 	}
 	for _, t := range r.steps {
-		step := RequestStep{t.Name, t.Needed, t.RemindDays, []RequestApprover{}, []Answer{}}
+		step := RequestStep{t.Name, t.Needed, t.RemindDays, []RequestApprover{}, []Answer{}, []Pass{}}
 		for _, a := range r.approvers {
 			if a.StepNo != t.StepNo {
 				continue
@@ -179,6 +197,11 @@ func (r request) show(s *access.Session, p *people) Request {
 				one.For = p.users[*a.ForUserID].name
 			}
 			step.Answers = append(step.Answers, one)
+		}
+		for _, x := range r.passes {
+			if x.StepNo == t.StepNo {
+				step.Passes = append(step.Passes, Pass{p.users[x.UserID].name, p.users[x.ToUserID].name, x.Reason, x.PassedAt.Time})
+			}
 		}
 		out.Steps = append(out.Steps, step)
 	}
@@ -245,6 +268,7 @@ func (r request) maySee(s *access.Session, p *people) bool {
 	_, mayAnswer := p.mayAnswer(r)[s.User()]
 	return mayAnswer || slices.Contains(p.inOwnRight(approvers, r.row.CompanyID, r.places, nil), s.User()) || r.row.SenderID == s.User() || slices.Contains(r.row.PreparedBy, s.User()) ||
 		slices.ContainsFunc(r.answers, func(a approvaldb.ListAnswersRow) bool { return a.UserID == s.User() }) ||
+		slices.ContainsFunc(r.passes, func(x approvaldb.ListPassesRow) bool { return x.UserID == s.User() || x.ToUserID == s.User() }) ||
 		s.CanPartly(access.SeeApprovals, r.row.CompanyID)
 }
 
@@ -405,20 +429,40 @@ func Withdraw(s *access.Session, id int32) error {
 	return end(s, r, withdrawn, "Withdrawn. It can be changed and sent again.")
 }
 
-// Addition is one more approver for a request that is stuck.
+// Addition is one more person who may answer the step that waits.
 type Addition struct {
 	UserID int32  `json:"userId"`
 	Reason string `json:"reason"`
 }
 
-// AddApprover asks one more user in the step that waits.
+// AddApprover asks one more user in the step that waits. It is for a request that is stuck.
 func AddApprover(s *access.Session, id int32, in Addition) error {
+	return bringIn(s, id, in, "approval.approver_added", func(r request, _ *people, reason string) (string, error) {
+		return added, queries(s).AddRequestApprover(s.Context(), approvaldb.AddRequestApproverParams{RequestID: id, StepNo: r.row.StepNo, UserID: &in.UserID})
+	})
+}
+
+// PassOn lets a colleague answer the step that waits for the user. The two count as one person, as
+// with a substitute, so a step that needs two people still needs another one.
+func PassOn(s *access.Session, id int32, in Addition) error {
+	return bringIn(s, id, in, "approval.passed", func(r request, p *people, reason string) (string, error) {
+		whom, ok := p.mayAnswer(r)[s.User()]
+		if !ok {
+			return "", access.Refuse(access.Forbidden, "You can only pass on what waits for you.")
+		}
+		return fmt.Sprintf("Passed to you by %s: %s", p.users[s.User()].name, reason), queries(s).AddPass(s.Context(),
+			approvaldb.AddPassParams{RequestID: id, StepNo: r.row.StepNo, UserID: whom, ToUserID: in.UserID, Reason: reason})
+	})
+}
+
+// bringIn gives one more user the right to answer. The work returns what to tell them.
+func bringIn(s *access.Session, id int32, in Addition, action string, work func(request, *people, string) (string, error)) error {
 	reason, err := cleanText(in.Reason, 500)
 	if err != nil {
 		return err
 	}
 	if reason == "" {
-		return access.Refuse(access.Invalid, "Give a reason for adding an approver.")
+		return access.Refuse(access.Invalid, "Give a reason.")
 	}
 	r, p, err := lockVisible(s, id)
 	if err != nil {
@@ -430,7 +474,7 @@ func AddApprover(s *access.Session, id int32, in Addition) error {
 	if _, already := p.mayAnswer(r)[in.UserID]; already {
 		return access.Refuse(access.Invalid, "This user can answer already.")
 	}
-	err = queries(s).AddRequestApprover(s.Context(), approvaldb.AddRequestApproverParams{RequestID: id, StepNo: r.row.StepNo, UserID: &in.UserID})
+	why, err := work(r, p, reason)
 	if err != nil {
 		return err
 	}
@@ -440,8 +484,8 @@ func AddApprover(s *access.Session, id int32, in Addition) error {
 	if _, can := p.mayAnswer(r)[in.UserID]; !can {
 		return access.Refuse(access.Invalid, "This user has already answered, so they cannot answer this step too.")
 	}
-	if err := s.Record("approval.approver_added", "%s: %s %s, %s. Reason: %s", r.row.Company, kindName(r.row.Kind), r.row.Title, p.users[in.UserID].name, reason); err != nil {
+	if err := s.Record(action, "%s: %s %s, %s. Reason: %s", r.row.Company, kindName(r.row.Kind), r.row.Title, p.users[in.UserID].name, reason); err != nil {
 		return err
 	}
-	return tellApprovers(s, p, r, added, in.UserID)
+	return tellApprovers(s, p, r, why, in.UserID)
 }

@@ -40,7 +40,7 @@ One engine serves every document. Journals use it first. Purchase orders, paymen
 
 ### Substitutes
 
-15. A user who will be away chooses a substitute and the dates. During that time the substitute can answer everything that waits for the user, including older requests. Nobody has to pass requests on by hand.
+15. A user who will be away chooses a substitute and the dates. During that time the substitute can answer everything that waits for the user, including older requests. An approver can also pass one request to a colleague, with a reason. The colleague then answers for the approver, with the same rules as a substitute.
 16. Someone who manages approvals can do this for another user, for example when that person is ill.
 17. The records show who answered and for whom. The absent user can still answer too.
 18. If the substitute is also away, their substitute is asked as well.

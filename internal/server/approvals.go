@@ -45,6 +45,7 @@ func (a *api) approvalRoutes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST /api/approvals/{id}/approve", a.signedIn(anyone, change(approval.Approve)))
 	mux.HandleFunc("POST /api/approvals/{id}/reject", a.signedIn(anyone, change(approval.Reject)))
+	mux.HandleFunc("POST /api/approvals/{id}/pass", a.signedIn(anyone, change(approval.PassOn)))
 	mux.HandleFunc("POST /api/approvals/{id}/withdraw", a.signedIn(anyone, remove(approval.Withdraw)))
 
 	mux.HandleFunc("GET /api/colleagues", a.signedIn(anyone, func(s *access.Session, _ *http.Request) (any, error) {

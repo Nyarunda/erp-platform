@@ -762,7 +762,7 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 }
 
 const listDrafts = `-- name: ListDrafts :many
-SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by, d.created_by AS created_by_id, d.saved_by AS saved_by_id
 FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
 WHERE d.company_id = $1 AND ($2::boolean OR d.created_by = $3)
   AND ($4::int IS NULL OR d.draft_id = $4)
@@ -783,6 +783,8 @@ type ListDraftsRow struct {
 	Content        []byte
 	SavedAt        pgtype.Timestamptz
 	SavedBy        string
+	CreatedByID    int32
+	SavedByID      int32
 }
 
 func (q *Queries) ListDrafts(ctx context.Context, arg ListDraftsParams) ([]ListDraftsRow, error) {
@@ -806,6 +808,8 @@ func (q *Queries) ListDrafts(ctx context.Context, arg ListDraftsParams) ([]ListD
 			&i.Content,
 			&i.SavedAt,
 			&i.SavedBy,
+			&i.CreatedByID,
+			&i.SavedByID,
 		); err != nil {
 			return nil, err
 		}

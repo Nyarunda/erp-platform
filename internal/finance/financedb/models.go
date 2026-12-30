@@ -74,6 +74,16 @@ type ApprovalFlow struct {
 	SenderRoleID *int32
 }
 
+type ApprovalPass struct {
+	TenantID  int32
+	RequestID int32
+	StepNo    int32
+	UserID    int32
+	ToUserID  int32
+	Reason    string
+	PassedAt  pgtype.Timestamptz
+}
+
 type ApprovalRequest struct {
 	TenantID    int32
 	RequestID   int32

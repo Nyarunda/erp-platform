@@ -97,6 +97,30 @@ func (q *Queries) AddFlow(ctx context.Context, arg AddFlowParams) (int32, error)
 	return flow_id, err
 }
 
+const addPass = `-- name: AddPass :exec
+INSERT INTO approval_passes (tenant_id, request_id, step_no, user_id, to_user_id, reason)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5)
+`
+
+type AddPassParams struct {
+	RequestID int32
+	StepNo    int32
+	UserID    int32
+	ToUserID  int32
+	Reason    string
+}
+
+func (q *Queries) AddPass(ctx context.Context, arg AddPassParams) error {
+	_, err := q.db.Exec(ctx, addPass,
+		arg.RequestID,
+		arg.StepNo,
+		arg.UserID,
+		arg.ToUserID,
+		arg.Reason,
+	)
+	return err
+}
+
 const addRequest = `-- name: AddRequest :one
 INSERT INTO approval_requests (tenant_id, kind, company_id, document_id, title, amount, currency, places, picture, content_hash,
   note, flow_name, allow_own, sender_id, prepared_by)
@@ -603,6 +627,47 @@ func (q *Queries) ListParents(ctx context.Context) ([]ListParentsRow, error) {
 	for rows.Next() {
 		var i ListParentsRow
 		if err := rows.Scan(&i.ValueID, &i.ParentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPasses = `-- name: ListPasses :many
+SELECT request_id, step_no, user_id, to_user_id, reason, passed_at FROM approval_passes
+WHERE request_id = ANY ($1::int[]) ORDER BY passed_at
+`
+
+type ListPassesRow struct {
+	RequestID int32
+	StepNo    int32
+	UserID    int32
+	ToUserID  int32
+	Reason    string
+	PassedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) ListPasses(ctx context.Context, requestIds []int32) ([]ListPassesRow, error) {
+	rows, err := q.db.Query(ctx, listPasses, requestIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPassesRow
+	for rows.Next() {
+		var i ListPassesRow
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.StepNo,
+			&i.UserID,
+			&i.ToUserID,
+			&i.Reason,
+			&i.PassedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
