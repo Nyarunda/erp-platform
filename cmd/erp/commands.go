@@ -13,6 +13,7 @@ import (
 	"github.com/nyarunda/erp-platform/internal/access"
 	"github.com/nyarunda/erp-platform/internal/config"
 	"github.com/nyarunda/erp-platform/internal/database"
+	"github.com/nyarunda/erp-platform/internal/finance"
 )
 
 func newKey() error {
@@ -41,6 +42,26 @@ func listTenants(ctx context.Context) error {
 		fmt.Fprintf(table, "%s\t%s\t%s\n", c.Code, c.Database, state)
 	}
 	return table.Flush()
+}
+
+// checkLedger fails when anything is wrong, so that whatever runs it every night can raise an alert.
+func checkLedger(ctx context.Context) error {
+	url, err := config.OwnerDatabaseURL()
+	if err != nil {
+		return err
+	}
+	differences, err := finance.CheckLedger(ctx, url)
+	for _, d := range differences {
+		fmt.Println(d)
+	}
+	if err != nil {
+		return err
+	}
+	if len(differences) > 0 {
+		return errors.New("the ledger and its balances do not agree")
+	}
+	fmt.Println("Every balance agrees with the ledger.")
+	return nil
 }
 
 func createTenant(ctx context.Context, args []string) error {

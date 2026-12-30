@@ -1,0 +1,462 @@
+package finance
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/shopspring/decimal"
+
+	"github.com/nyarunda/erp-platform/internal/access"
+	"github.com/nyarunda/erp-platform/internal/finance/financedb"
+)
+
+const (
+	journalsPerPage = 50
+	maxLines        = 500
+)
+
+// JournalText is what a user types. In a draft, any part can still be missing or wrong.
+type JournalText struct {
+	Date        string        `json:"date"`
+	Reference   string        `json:"reference"`
+	Description string        `json:"description"`
+	Lines       []JournalLine `json:"lines"`
+}
+
+// JournalLine has an amount in either Debit or Credit. Amounts are text, such as 1250.50.
+type JournalLine struct {
+	AccountID int32  `json:"accountId"`
+	Note      string `json:"note"`
+	Debit     string `json:"debit"`
+	Credit    string `json:"credit"`
+	// CurrencyAmount is for an account that is kept in another currency than the company's.
+	CurrencyAmount string  `json:"currencyAmount"`
+	ValueIDs       []int32 `json:"valueIds"`
+}
+
+// NewJournal is a journal to post.
+type NewJournal struct {
+	JournalText
+	// Key is made by the page for each new journal. A repeated request with the same key posts once.
+	Key string `json:"key"`
+	// Draft is removed when the journal is posted.
+	Draft *DraftVersion `json:"draft"`
+}
+
+// DraftVersion says which draft the user has seen.
+type DraftVersion struct {
+	ID      int32 `json:"id"`
+	Version int32 `json:"version"`
+}
+
+// Reversal says how to reverse a journal.
+type Reversal struct {
+	Key    string `json:"key"`
+	Date   string `json:"date"`
+	Reason string `json:"reason"`
+}
+
+// JournalRef names a journal.
+type JournalRef struct {
+	ID     int64  `json:"id"`
+	Number string `json:"number"`
+}
+
+// Journal is a posted journal, as far as the user may see it.
+type Journal struct {
+	JournalRef
+	Date        string          `json:"date"`
+	Adjustment  bool            `json:"adjustment"`
+	Reference   string          `json:"reference"`
+	Description string          `json:"description"`
+	Total       decimal.Decimal `json:"total"` // of the typed lines that the user may see
+	Complete    bool            `json:"complete"`
+	PostedAt    time.Time       `json:"postedAt"`
+	PostedBy    *string         `json:"postedBy"`
+	Reverses    *JournalRef     `json:"reverses"`
+	ReversedBy  *JournalRef     `json:"reversedBy"`
+	Entries     []Entry         `json:"entries"` // empty in a list
+}
+
+// Entry is one posted line.
+type Entry struct {
+	Line      int32           `json:"line"`
+	AccountID int32           `json:"accountId"`
+	Account   string          `json:"account"`
+	Note      string          `json:"note"`
+	Debit     decimal.Decimal `json:"debit"`
+	Credit    decimal.Decimal `json:"credit"`
+	Currency  string          `json:"currency"`
+	// CurrencyAmount is in Currency, and a debit is positive.
+	CurrencyAmount decimal.Decimal `json:"currencyAmount"`
+	Automatic      bool            `json:"automatic"` // added to balance a branch
+	Values         []EntryValue    `json:"values"`
+}
+
+// EntryValue is a dimension value of a posted line.
+type EntryValue struct {
+	ID        int32  `json:"id"`
+	Dimension string `json:"dimension"`
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+}
+
+// Journals lists posted journals, newest first, starting before a given one.
+func Journals(s *access.Session, companyID int32, before *int64) ([]Journal, error) {
+	return listJournals(s, companyID, before, nil)
+}
+
+func listJournals(s *access.Session, companyID int32, before, only *int64) ([]Journal, error) {
+	reach, everything := s.Reach(access.SeeJournals, companyID)
+	rows, err := queries(s).ListJournals(s.Context(), financedb.ListJournalsParams{CompanyID: companyID,
+		Reach: reach, Everything: everything, Before: before, Only: only, MaxRows: journalsPerPage})
+	if err != nil {
+		return nil, err
+	}
+	list := []Journal{}
+	for _, j := range rows {
+		list = append(list, Journal{JournalRef: *journalRef(&j.BatchID, &j.SourceID), Date: j.Day, Adjustment: j.BatchClass == "adjustment",
+			Reference: j.Reference, Description: j.Description, Total: j.Total, Complete: j.EveryLine, PostedAt: j.PostedAt.Time, PostedBy: j.PostedBy,
+			Reverses: journalRef(j.ReversesID, j.ReversesNumber), ReversedBy: journalRef(j.ReversedByID, j.ReversedByNumber), Entries: []Entry{}})
+	}
+	return list, nil
+}
+
+func journalRef(id *int64, number *string) *JournalRef {
+	if id == nil {
+		return nil
+	}
+	return &JournalRef{*id, "JV-" + strings.Repeat("0", max(0, 5-len(*number))) + *number}
+}
+
+// ReadJournal returns one posted journal with the lines that the user may see.
+func ReadJournal(s *access.Session, companyID int32, id int64) (Journal, error) {
+	list, err := listJournals(s, companyID, nil, &id)
+	if err != nil {
+		return Journal{}, err
+	}
+	if len(list) == 0 {
+		return Journal{}, access.Refuse(access.NotFound, "This journal does not exist.")
+	}
+	journal := list[0]
+	journal.Entries, err = entries(s, companyID, id, access.SeeJournals)
+	return journal, err
+}
+
+// entries returns the lines of a batch for which the user has the permission.
+func entries(s *access.Session, companyID int32, batchID int64, p access.Permission) ([]Entry, error) {
+	q := queries(s)
+	rows, err := q.ListEntries(s.Context(), financedb.ListEntriesParams{CompanyID: companyID, BatchID: batchID})
+	if err != nil {
+		return nil, err
+	}
+	used := []int32{}
+	for _, e := range rows {
+		used = append(used, e.ValueIds...)
+	}
+	values, err := q.ListValuesByID(s.Context(), used)
+	if err != nil {
+		return nil, err
+	}
+	reach, everything := s.Reach(p, companyID)
+	list := []Entry{}
+	for _, e := range rows {
+		if !everything && !slices.ContainsFunc(e.ValueIds, func(v int32) bool { return slices.Contains(reach, v) }) {
+			continue
+		}
+		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}}
+		for _, v := range values {
+			if slices.Contains(e.ValueIds, v.ValueID) {
+				entry.Values = append(entry.Values, EntryValue{v.ValueID, v.Dimension, v.Code, v.Name})
+			}
+		}
+		list = append(list, entry)
+	}
+	return list, nil
+}
+
+// PostJournal posts a journal and removes the draft it was made from.
+func PostJournal(s *access.Session, companyID int32, in NewJournal) (JournalRef, error) {
+	if err := cleanJournal(&in.JournalText); err != nil {
+		return JournalRef{}, err
+	}
+	if in.Description == "" {
+		return JournalRef{}, access.Refuse(access.Invalid, "Say what this journal is for.")
+	}
+	lines, err := postingLines(s, companyID, in.Lines)
+	if err != nil {
+		return JournalRef{}, err
+	}
+	return post(s, companyID, in.Key, in.Date, func(q *financedb.Queries, key, class string) (int64, error) {
+		id, err := q.PostJournal(s.Context(), financedb.PostJournalParams{CompanyID: companyID, UserID: s.User(), Key: key,
+			Day: in.Date, Class: class, Reference: in.Reference, Description: in.Description, Lines: lines})
+		if err != nil || in.Draft == nil {
+			return id, err
+		}
+		if isNew, err := q.IsPostedNow(s.Context(), financedb.IsPostedNowParams{CompanyID: companyID, BatchID: id}); err != nil || !isNew {
+			return id, err
+		}
+		// When a colleague posts the same draft now, this waits for them and then finds nothing.
+		return id, removeDraft(s, companyID, in.Draft.ID, &in.Draft.Version)
+	}, func(ref JournalRef, company string) error {
+		return s.Record("journal.posted", "%s: %s, %s", company, ref.Number, in.Date)
+	})
+}
+
+// ReverseJournal posts the opposite of a journal.
+func ReverseJournal(s *access.Session, companyID int32, id int64, in Reversal) (JournalRef, error) {
+	reason, err := cleanText(in.Reason, 500)
+	if err != nil {
+		return JournalRef{}, err
+	}
+	if reason == "" {
+		return JournalRef{}, access.Refuse(access.Invalid, "Give a reason for reversing this journal.")
+	}
+	old, err := ReadJournal(s, companyID, id) // also refuses a batch of another module
+	if err != nil {
+		return JournalRef{}, err
+	}
+	return post(s, companyID, in.Key, in.Date, func(q *financedb.Queries, key, class string) (int64, error) {
+		return q.ReverseJournal(s.Context(), financedb.ReverseJournalParams{CompanyID: companyID, UserID: s.User(), Key: key,
+			BatchID: id, Day: in.Date, Class: class, Description: reason})
+	}, func(ref JournalRef, company string) error {
+		return s.Record("journal.reversed", "%s: %s by %s, %s. Reason: %s", company, old.Number, ref.Number, in.Date, reason)
+	})
+}
+
+// post does what every posting by a user needs around the posting service.
+func post(s *access.Session, companyID int32, key, date string,
+	work func(q *financedb.Queries, key, class string) (int64, error), record func(ref JournalRef, company string) error,
+) (JournalRef, error) {
+	if !keyFormat.MatchString(key) {
+		return JournalRef{}, access.Refuse(access.Invalid, "The request is not complete. Reload the page and try again.")
+	}
+	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1900 || day.Year() > 2200 {
+		return JournalRef{}, access.Refuse(access.Invalid, "Choose a date.")
+	}
+	q := queries(s)
+	if err := q.LimitPosting(s.Context()); err != nil {
+		return JournalRef{}, err
+	}
+	// If the status changes before the posting service locks the period, the service refuses a wrong class.
+	status, err := q.FindPeriod(s.Context(), financedb.FindPeriodParams{CompanyID: companyID, Day: date})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return JournalRef{}, err
+	}
+	class, needed := "normal", access.PostJournals
+	if status == "adjusting" {
+		class, needed = "adjustment", access.PostAdjustments
+		if !s.CanPartly(needed, companyID) {
+			return JournalRef{}, access.Refuse(access.Forbidden, "The period of this date takes only adjustments, and you do not have permission to post them.")
+		}
+	}
+	id, err := work(q, "journal:"+key, class)
+	if err != nil {
+		return JournalRef{}, explainPosting(err)
+	}
+	// The lines as posted, with defaults and clearing lines, must all be within the user's reach.
+	if reach, everything := s.Reach(needed, companyID); !everything {
+		written, err := q.ListEntries(s.Context(), financedb.ListEntriesParams{CompanyID: companyID, BatchID: id})
+		if err != nil {
+			return JournalRef{}, err
+		}
+		for _, e := range written {
+			if !slices.ContainsFunc(e.ValueIds, func(v int32) bool { return slices.Contains(reach, v) }) {
+				return JournalRef{}, access.Refuse(access.Forbidden, "Line %d: your access is limited, and this line is outside it.", e.LineNo)
+			}
+		}
+	}
+	number, err := q.GetJournalNumber(s.Context(), financedb.GetJournalNumberParams{CompanyID: companyID, BatchID: id})
+	if err != nil {
+		return JournalRef{}, err
+	}
+	ref := *journalRef(&id, &number)
+	isNew, err := q.IsPostedNow(s.Context(), financedb.IsPostedNowParams{CompanyID: companyID, BatchID: id})
+	if err != nil || !isNew {
+		return ref, err
+	}
+	company, err := q.GetCompanyCode(s.Context(), companyID)
+	if err != nil {
+		return ref, err
+	}
+	return ref, record(ref, company)
+}
+
+var (
+	keyFormat    = regexp.MustCompile(`^[A-Za-z0-9-]{16,64}$`)
+	amountFormat = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,30})?$`)
+)
+
+// postingLines writes the lines in the form that the posting service reads.
+func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]byte, error) {
+	accounts, err := Accounts(s, companyID)
+	if err != nil {
+		return nil, err
+	}
+	currencies := map[int32]*string{}
+	for _, a := range accounts {
+		currencies[a.ID] = a.Currency
+	}
+	type line struct {
+		Account        int32   `json:"account"`
+		Amount         string  `json:"amount"`
+		Values         []int32 `json:"values"`
+		Note           string  `json:"note"`
+		Currency       *string `json:"currency,omitempty"`
+		CurrencyAmount *string `json:"currencyAmount,omitempty"`
+	}
+	list := []line{}
+	for i, l := range lines {
+		if (l.Debit != "") == (l.Credit != "") {
+			return nil, access.Refuse(access.Invalid, "Line %d: enter either a debit or a credit.", i+1)
+		}
+		sign, amount := "", l.Debit
+		if l.Credit != "" {
+			sign, amount = "-", l.Credit
+		}
+		if !amountFormat.MatchString(amount) || (l.CurrencyAmount != "" && !amountFormat.MatchString(l.CurrencyAmount)) {
+			return nil, access.Refuse(access.Invalid, "Line %d: enter amounts as plain numbers, such as 1250.50.", i+1)
+		}
+		one := line{Account: l.AccountID, Amount: sign + amount, Values: append([]int32{}, l.ValueIDs...), Note: l.Note}
+		// Without this amount, the posting service refuses an account in another currency.
+		if own := currencies[l.AccountID]; own != nil && l.CurrencyAmount != "" {
+			other := sign + l.CurrencyAmount
+			one.Currency, one.CurrencyAmount = own, &other
+		}
+		list = append(list, one)
+	}
+	return json.Marshal(list)
+}
+
+func cleanJournal(j *JournalText) (err error) {
+	if j.Reference, err = cleanText(j.Reference, 100); err != nil {
+		return err
+	}
+	if j.Description, err = cleanText(j.Description, 500); err != nil {
+		return err
+	}
+	if len(j.Lines) > maxLines {
+		return access.Refuse(access.Invalid, "A journal can have up to %d lines.", maxLines)
+	}
+	if j.Lines == nil {
+		j.Lines = []JournalLine{}
+	}
+	for i := range j.Lines {
+		l := &j.Lines[i]
+		if l.Note, err = cleanText(l.Note, 200); err != nil {
+			return err
+		}
+		if len(l.ValueIDs) > 100 {
+			return access.Refuse(access.Invalid, "Line %d has too many dimension values.", i+1)
+		}
+		for _, amount := range []*string{&l.Debit, &l.Credit, &l.CurrencyAmount} {
+			if *amount, err = cleanText(*amount, 61); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func cleanText(text string, most int) (string, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > most || strings.ContainsFunc(text, unicode.IsControl) {
+		return "", access.Refuse(access.Invalid, "Keep this text to %d characters, on one line.", most)
+	}
+	return text, nil
+}
+
+// Draft is an unfinished journal.
+type Draft struct {
+	DraftVersion
+	JournalText
+	SavedAt time.Time `json:"savedAt"`
+	SavedBy string    `json:"savedBy"`
+}
+
+// ChangedDraft is a draft with the version that the user started from.
+type ChangedDraft struct {
+	JournalText
+	Version int32 `json:"version"`
+}
+
+// seesAllDrafts says whether the user may use the drafts of colleagues.
+func seesAllDrafts(s *access.Session, companyID int32) bool {
+	return s.Can(access.PostJournals, access.Place{CompanyID: companyID})
+}
+
+// Drafts lists the user's drafts, and those of colleagues for someone who may post everywhere.
+func Drafts(s *access.Session, companyID int32) ([]Draft, error) {
+	rows, err := queries(s).ListDrafts(s.Context(), financedb.ListDraftsParams{CompanyID: companyID,
+		Everything: seesAllDrafts(s, companyID), UserID: s.User()})
+	if err != nil {
+		return nil, err
+	}
+	list := []Draft{}
+	for _, d := range rows {
+		draft := Draft{DraftVersion: DraftVersion{d.DraftID, d.Version}, SavedAt: d.SavedAt.Time, SavedBy: d.SavedBy}
+		if err := json.Unmarshal(d.Content, &draft.JournalText); err != nil {
+			return nil, fmt.Errorf("read draft %d: %w", d.DraftID, err)
+		}
+		list = append(list, draft)
+	}
+	return list, nil
+}
+
+// AddDraft saves a new draft.
+func AddDraft(s *access.Session, companyID int32, in JournalText) (DraftVersion, error) {
+	content, err := draftContent(in)
+	if err != nil {
+		return DraftVersion{}, err
+	}
+	row, err := queries(s).AddDraft(s.Context(), financedb.AddDraftParams{CompanyID: companyID, Content: content, UserID: s.User()})
+	return DraftVersion{row.DraftID, row.Version}, err
+}
+
+// ChangeDraft saves a draft again, unless someone else has changed it. The version goes up by one.
+func ChangeDraft(s *access.Session, companyID, id int32, in ChangedDraft) error {
+	content, err := draftContent(in.JournalText)
+	if err != nil {
+		return err
+	}
+	changed, err := queries(s).UpdateDraft(s.Context(), financedb.UpdateDraftParams{CompanyID: companyID, DraftID: id,
+		Version: in.Version, Content: content, UserID: s.User(), Everything: seesAllDrafts(s, companyID)})
+	if err == nil && changed == 0 {
+		return errDraftChanged
+	}
+	return err
+}
+
+// RemoveDraft removes a draft.
+func RemoveDraft(s *access.Session, companyID, id int32) error {
+	return removeDraft(s, companyID, id, nil)
+}
+
+var errDraftChanged = access.Refuse(access.Invalid, "Someone else has changed, posted or removed this draft. Open Journals to see what happened.")
+
+func removeDraft(s *access.Session, companyID, id int32, version *int32) error {
+	removed, err := queries(s).DeleteDraft(s.Context(), financedb.DeleteDraftParams{CompanyID: companyID, DraftID: id,
+		Version: version, UserID: s.User(), Everything: seesAllDrafts(s, companyID)})
+	if err == nil && removed == 0 {
+		return errDraftChanged
+	}
+	return err
+}
+
+func draftContent(in JournalText) ([]byte, error) {
+	if err := cleanJournal(&in); err != nil {
+		return nil, err
+	}
+	if _, err := cleanText(in.Date, 10); err != nil {
+		return nil, err
+	}
+	return json.Marshal(in)
+}

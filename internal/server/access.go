@@ -15,11 +15,15 @@ import (
 // The __Host- prefix makes browsers insist on Secure and on this exact host.
 const sessionCookie = "__Host-session"
 
-const maxBody = 64 << 10
+const (
+	maxBody         = 64 << 10  // before the user is known
+	maxSignedInBody = 512 << 10 // a journal with many lines
+)
 
 type api struct {
-	access *access.Service
-	wrong  *addressLimit
+	access   *access.Service
+	wrong    *limit // from each network address
+	postings *limit // of each user
 }
 
 // accessRoutes is the full list of addresses for sign-in and access.
@@ -94,7 +98,7 @@ var errBadRequest = &access.Refusal{Reason: access.Invalid, Message: "The reques
 // the transaction has been saved.
 func (a *api) signedIn(need access.Need, work func(*access.Session, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		r.Body = http.MaxBytesReader(w, r.Body, maxSignedInBody)
 		var answer any
 		err := a.access.InSession(r.Context(), sessionToken(r), need, func(s *access.Session) (err error) {
 			answer, err = work(s, r)
@@ -217,6 +221,8 @@ func writeFailure(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusForbidden
 	case access.NotFound:
 		status = http.StatusNotFound
+	case access.TooMany:
+		status = http.StatusTooManyRequests
 	}
 	writeError(w, status, refusal.Message)
 }
@@ -266,6 +272,15 @@ func body[T any](r *http.Request) (T, error) {
 		return in, errBadRequest
 	}
 	return in, nil
+}
+
+// pathBatch reads the number of a ledger batch, of which there can be very many.
+func pathBatch(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("batch"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, &access.Refusal{Reason: access.NotFound, Message: "This address does not exist."}
+	}
+	return id, nil
 }
 
 func pathID(r *http.Request) (int32, error) { return pathNumber(r, "id") }

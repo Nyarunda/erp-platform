@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years and periods are built. Nothing can be posted yet |
+| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service and journals are built. There are no reports yet |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
@@ -47,8 +47,9 @@ All of these also run on every pull request.
 - Record changes to access and setup with `record`.
 - Build pages from the shared classes and named colours in `web/src/style.css`. Never use a fixed colour such as `slate-600` in a page, because dark mode would break. Take icons from `@lucide/vue`.
 - Give a new page a `group` and an `icon` in `web/src/router.ts`. Add a menu group only with its first page.
+- Post to the ledger only through `post_batch` and `reverse_batch`. Add a new refusal as a named rule in SQL and its words in `internal/finance/posting.go`.
 - Add database changes as a new file in `db/migrations`. Never edit a migration that is on `main`.
-- Never edit generated code in a `trialdb` or other sqlc folder. Change the SQL and generate it again.
+- Never edit generated code in an sqlc folder, such as `financedb`. Change the SQL and generate it again.
 
 ## Finance rules
 
