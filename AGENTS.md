@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service and journals are built. There are no reports yet |
+| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service, journals, approvals and notifications are built. There are no reports yet |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
@@ -47,6 +47,8 @@ All of these also run on every pull request.
 - Record changes to access and setup with `record`.
 - Build pages from the shared classes and named colours in `web/src/style.css`. Never use a fixed colour such as `slate-600` in a page, because dark mode would break. Take icons from `@lucide/vue`.
 - Give `run` of `useAction` a short text, such as `Account saved`, so that the user sees that a change worked. For work on many items, call `runAll` of `useProgress`, one request for each item. Each request must be safe to repeat.
+- Give a document that can need approval its own type in `internal/approval`. Call `Submit`, `Require`, `Finish` and `Free` as [its plan](specs/features/approvals/plan.md#how-a-module-uses-it) shows. Never build a second approval path.
+- Tell users something only through `notify.Send`.
 - Put settings of the finance module on **Finance setup**, or link to their page from there.
 - Give a new page a `group` and an `icon` in `web/src/router.ts`. Add a menu group only with its first page.
 - Post to the ledger only through `post_batch` and `reverse_batch`. Add a new refusal as a named rule in SQL and its words in `internal/finance/posting.go`.

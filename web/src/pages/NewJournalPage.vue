@@ -271,7 +271,7 @@ async function post(f: NonNullable<typeof form.value>) {
   f.lines = f.lines.filter((l) => !isEmpty(l))
   let posted: JournalRef | undefined
   await run(async () => {
-    posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ?? null })
+    posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ? { id: draft.value.id, version: draft.value.version } : null })
   })
   if (posted) toasts.show(`${posted.number} posted`)
   if (posted) await router.replace({ path: `/journals/${posted.id}`, query: { company: companyId.value } })

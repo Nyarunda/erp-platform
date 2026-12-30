@@ -4,7 +4,7 @@
 
 | Part | Change |
 | --- | --- |
-| `db/migrations/00009_approvals.sql` | Tables for flows, steps and approvers, requests with their own copy of the steps, answers, managers, substitutes and notifications. Number 00008 belongs to the dimension order |
+| `db/migrations/00009_approvals.sql` | Tables for flows, steps and approvers, requests with their own copy of the steps, answers, managers, substitutes, requests passed on, and notifications. Number 00008 belongs to the dimension order |
 | `internal/approval` | The engine: `setup.go`, `requests.go`, `people.go` (who may answer), `substitutes.go`, `reminders.go` |
 | `internal/notify` | Writes and reads notifications. The only place that a later email channel has to change |
 | `internal/access` | Two permissions, background work for each client, and requests that do not keep a session alive |

@@ -179,6 +179,16 @@ test('sends a journal for approval from its page', async () => {
   expect(router.currentRoute.value.path).toBe('/approvals/12')
 })
 
+test('posts an approved draft with only its number and version', async () => {
+  journals([{ ...draft, approval: { requestId: 12, status: 'approved' } }])
+  answers['POST companies/5/journals'] = { status: 422, body: { error: 'No' } }
+  const page = await open('/journals/new?draft=7')
+  await page.get('main form').trigger('submit')
+  await flushPromises()
+  expect(lastSent()!.body).toMatchObject({ draft: { id: 7, version: 2 } })
+  expect((lastSent()!.body as { draft: object }).draft).toEqual({ id: 7, version: 2 })
+})
+
 test('a journal that waits for approval cannot change', async () => {
   journals([{ ...draft, approval: { requestId: 12, status: 'waiting' } }])
   const page = await open('/journals/new?draft=7')

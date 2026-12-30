@@ -111,7 +111,7 @@ async function approve() {
             <td v-if="list.name === 'waiting'"><input v-model="chosen" type="checkbox" class="check" :value="r.id" :aria-label="`Choose ${r.title}`" /></td>
             <td>
               <RouterLink class="link" :to="`/approvals/${r.id}`">{{ r.title }}</RouterLink>
-              <span class="block text-xs text-muted-foreground">{{ r.kindName }} {{ r.result }}, {{ r.company }}</span>
+              <span class="block text-xs text-muted-foreground">{{ [r.kindName, r.result].filter(Boolean).join(' ') }}, {{ r.company }}</span>
             </td>
             <td>{{ r.sender }}</td>
             <td class="text-right whitespace-nowrap">{{ amountOf(r) }}</td>

@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { call, type Approval, type Named } from '../api'
 import { amountOf, approvalStatuses, timeName, waitedFor } from '../approvals'
 import ErrorNote from '../components/ErrorNote.vue'
-import { shown } from '../journals'
+import { dayName, shown } from '../journals'
 import { useNotifications } from '../stores/notifications'
 import { useAction } from '../useAction'
 
@@ -64,7 +64,7 @@ function openForm(which: 'pass' | 'approvers') {
     <div class="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="page-title">
-          {{ request.kindName }} {{ request.result }}: {{ request.title }}
+          {{ [request.kindName, request.result].filter(Boolean).join(' ') }}: {{ request.title }}
           <span class="badge ml-1 align-middle" :class="status?.badge">{{ status?.name ?? request.status }}</span>
         </h1>
         <p class="hint">
@@ -113,7 +113,7 @@ function openForm(which: 'pass' | 'approvers') {
       <section class="min-w-0 space-y-4" aria-label="The document as it was sent">
         <p v-if="request.note" class="card"><span class="label">Message from {{ request.sender }}</span>{{ request.note }}</p>
         <dl v-if="request.picture?.facts.length" class="card grid gap-4 sm:grid-cols-3">
-          <div v-for="f in request.picture.facts" :key="f.label"><dt class="text-muted-foreground">{{ f.label }}</dt><dd class="font-medium">{{ f.value || 'None' }}</dd></div>
+          <div v-for="f in request.picture.facts" :key="f.label"><dt class="text-muted-foreground">{{ f.label }}</dt><dd class="font-medium">{{ /^\d{4}-\d\d-\d\d$/.test(f.value) ? dayName(f.value) : f.value || 'None' }}</dd></div>
         </dl>
         <div v-if="request.picture?.rows.length" class="card overflow-x-auto p-0!">
           <table class="table">
