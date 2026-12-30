@@ -131,6 +131,23 @@ export interface Dimension {
   values: Value[]
 }
 
+/** Dates are text, such as 2026-07-01. */
+export interface Period {
+  id: number
+  number: number
+  starts: string
+  ends: string
+  /** future, open, adjusting or closed */
+  status: string
+}
+
+export interface FiscalYear {
+  id: number
+  starts: string
+  ends: string
+  periods: Period[]
+}
+
 export interface Activity {
   id: number
   at: string

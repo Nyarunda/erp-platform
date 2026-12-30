@@ -1,4 +1,4 @@
-// Package finance holds the finance setup: account categories, accounts and dimensions.
+// Package finance holds the finance setup: account categories, accounts, dimensions, fiscal years and periods.
 package finance
 
 import (

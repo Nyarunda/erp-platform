@@ -46,9 +46,28 @@ A dimension is what you compare results by, such as branch, product or fund.
 
 Do not add single customers, members or students. They get their own records later. Moving a value to another group also changes which users can see it.
 
+## Fiscal years and periods
+
+A period is one month of a company's fiscal year. Its status decides who can post in it.
+
+| Status | Who can post |
+| --- | --- |
+| Not open yet | Nobody |
+| Open | Everyone who may post |
+| Adjusting | Adjustments only, such as accruals and audit entries |
+| Closed | Nobody |
+
+1. Open **Periods**, choose the company and press **Add fiscal year**. Choose the first month, then press **Save**. Every later year follows the last one by itself.
+2. Press **Open** next to the current month. All earlier months open with it.
+3. When a month is finished, press **Close**. The button is only next to the earliest month that is not closed, because months close in order. Press **Set to adjusting** first if you still have adjustments to post.
+
+To change a closed month, press **Reopen** next to the latest closed one and give a reason. The month becomes **Adjusting**. The reason stays in **Activity**.
+
+If you chose the wrong first month, press **Remove year** and add it again. This works only for the last year, while none of its months is closed.
+
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts** and **Manage categories and dimensions**. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 
@@ -67,4 +86,4 @@ You cannot change your own access, or give more access than you have. Keep at le
 
 ## Activity
 
-**Activity** shows sign-ins and changes to users, roles, companies, accounts, categories and dimensions. Nobody can change these records.
+**Activity** shows sign-ins and changes to users, roles, companies, accounts, categories, dimensions, fiscal years and periods. Nobody can change these records.

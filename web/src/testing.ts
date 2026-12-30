@@ -11,7 +11,10 @@ type Answer = { status?: number; body?: unknown }
 export const answers: Record<string, Answer | ((body: unknown) => Answer)> = {}
 export const sent: { address: string; body: unknown }[] = []
 
-const everything = ['accounts.manage', 'accounts.view', 'activity.view', 'companies.manage', 'dimensions.manage', 'roles.manage', 'users.manage']
+const everything = [
+  'accounts.manage', 'accounts.view', 'activity.view', 'companies.manage', 'dimensions.manage',
+  'periods.manage', 'periods.reopen', 'periods.view', 'roles.manage', 'users.manage',
+]
 export const me: Me = {
   organisation: 'Demo',
   userId: 1,

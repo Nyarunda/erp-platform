@@ -1,4 +1,4 @@
-import { Building2, ChartNoAxesGantt, History, House, Layers, ListTree, ShieldCheck, Users } from '@lucide/vue'
+import { Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
@@ -8,6 +8,7 @@ import CompaniesPage from './pages/CompaniesPage.vue'
 import DimensionsPage from './pages/DimensionsPage.vue'
 import HomePage from './pages/HomePage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
+import PeriodsPage from './pages/PeriodsPage.vue'
 import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
@@ -42,6 +43,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', group: 'Finance', icon: ListTree, permission: 'accounts.view' } },
   { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', group: 'Finance', icon: ChartNoAxesGantt, permission: 'accounts.view' } },
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },
+  { path: '/periods', component: PeriodsPage, meta: { menu: 'Periods', group: 'Finance', icon: CalendarDays, permission: 'periods.view' } },
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', group: 'Set-up', icon: Building2, permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', group: 'Set-up', icon: Users, permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', group: 'Set-up', icon: ShieldCheck, permission: 'roles.manage' } },

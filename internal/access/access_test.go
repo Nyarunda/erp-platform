@@ -231,7 +231,10 @@ func (p *person) fillFinance(value int32) {
 	}
 	tenantID, _, _ := readToken(p.token)
 	err = p.w.s.db.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{value})
+		if _, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{value}); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "SELECT add_fiscal_year(company_id, '2026-07-01', 12) FROM companies")
 		return err
 	})
 	if err != nil {

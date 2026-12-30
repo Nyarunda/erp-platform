@@ -94,6 +94,25 @@ type DimensionValue struct {
 	ParentIsGroup bool
 }
 
+type FiscalYear struct {
+	TenantID  int32
+	CompanyID int32
+	YearID    int32
+	Starts    pgtype.Date
+	Ends      pgtype.Date
+}
+
+type Period struct {
+	TenantID  int32
+	CompanyID int32
+	PeriodID  int32
+	YearID    int32
+	PeriodNo  int32
+	Starts    pgtype.Date
+	Ends      pgtype.Date
+	Status    string
+}
+
 type Role struct {
 	TenantID        int32
 	RoleID          int32

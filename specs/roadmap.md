@@ -15,13 +15,13 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Item 1, [project foundation](features/project-foundation/requirements.md) | The two [user scripts](features/project-foundation/user-tests.json) |
 | Item 2, [tenants, companies, sign-in and access](features/tenants-and-access/requirements.md) | The four [user scripts](features/tenants-and-access/user-tests.json), and the [open questions](features/tenants-and-access/requirements.md#open-questions) |
 | Item 3, [accounts, categories and dimensions](features/accounts-and-dimensions/requirements.md) | The three [user scripts](features/accounts-and-dimensions/user-tests.json), and the [open questions](features/accounts-and-dimensions/requirements.md#open-questions) |
+| Item 4, [fiscal years and periods](features/fiscal-years-and-periods/requirements.md) | The two [user scripts](features/fiscal-years-and-periods/user-tests.json), and the [open questions](features/fiscal-years-and-periods/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 4 | Fiscal years and periods | Posting checks the period | Years open from any month, and periods close in order |
 | 5 | Posting service and journals | The heart of the system | A journal posts, reverses, repeats and refuses every invalid case in the design. Includes the setup of dimension rules and the balancing dimension |
 | 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
@@ -40,7 +40,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | 20 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
 | 21 | Opening balances | The last step before the first client | A client's old balances load, and the opening clearing account ends at nil |
 
-The setup screens for each area are part of its feature. Items 1 to 21 together are the first release.
+The setup screens for each area are part of its feature. So is its [period lock](../docs/finance/processes.md#period-locks), starting with item 9. Items 1 to 21 together are the first release.
 
 ## Later
 

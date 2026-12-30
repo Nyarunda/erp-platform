@@ -76,3 +76,20 @@ WHERE value_id = @value_id;
 
 -- name: DeleteValue :one
 DELETE FROM dimension_values WHERE value_id = @value_id RETURNING code, name;
+
+-- name: ListYears :many
+SELECT year_id, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends
+FROM fiscal_years WHERE company_id = @company_id ORDER BY fiscal_years.starts;
+
+-- name: ListPeriods :many
+SELECT period_id, year_id, period_no, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends, status
+FROM periods WHERE company_id = @company_id ORDER BY periods.starts;
+
+-- name: AddYear :exec
+SELECT add_fiscal_year(@company_id, to_date(@starts::text, 'YYYY-MM-DD'), @months);
+
+-- name: RemoveYear :exec
+SELECT remove_fiscal_year(@company_id, @year_id);
+
+-- name: SetPeriodStatus :exec
+SELECT set_period_status(@company_id, @period_id, @status, @reason);

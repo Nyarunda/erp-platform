@@ -46,6 +46,38 @@ func (a *api) financeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/dimension-values", a.signedIn(shared, add(finance.AddValue)))
 	mux.HandleFunc("PUT /api/dimension-values/{id}", a.signedIn(shared, change(finance.ChangeValue)))
 	mux.HandleFunc("DELETE /api/dimension-values/{id}", a.signedIn(shared, remove(finance.RemoveValue)))
+
+	// Periods are the same for every branch, so a limited role may read them all.
+	periods := access.Need{Permission: access.ManagePeriods, ChangesSetup: true}
+	reopen := access.Need{Permission: access.ReopenPeriods, ChangesSetup: true}
+	mux.HandleFunc("GET /api/companies/{company}/years", a.inCompany(access.Need{Permission: access.SeePeriods, Partly: true},
+		func(s *access.Session, company int32, _ *http.Request) (any, error) {
+			return finance.Years(s, company)
+		}))
+	mux.HandleFunc("POST /api/companies/{company}/years", a.inCompany(periods, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return add(func(s *access.Session, in finance.NewYear) error { return finance.AddYear(s, company, in) })(s, r)
+	}))
+	mux.HandleFunc("DELETE /api/companies/{company}/years/{id}", a.inCompany(periods, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return remove(func(s *access.Session, id int32) error { return finance.RemoveYear(s, company, id) })(s, r)
+	}))
+	mux.HandleFunc("PUT /api/companies/{company}/periods/{id}", a.inCompany(periods, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return change(func(s *access.Session, id int32, in periodStatus) error {
+			return finance.ChangePeriod(s, company, id, in.Status)
+		})(s, r)
+	}))
+	mux.HandleFunc("POST /api/companies/{company}/periods/{id}/reopen", a.inCompany(reopen, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return change(func(s *access.Session, id int32, in reopening) error {
+			return finance.ReopenPeriod(s, company, id, in.Reason)
+		})(s, r)
+	}))
+}
+
+type periodStatus struct {
+	Status string `json:"status"`
+}
+
+type reopening struct {
+	Reason string `json:"reason"`
 }
 
 // inCompany is signedIn for an address with a {company}. The permission is checked for that company.

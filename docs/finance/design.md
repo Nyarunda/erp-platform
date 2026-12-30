@@ -278,6 +278,7 @@ Tested example: a parent owns 80% of a subsidiary with net assets of UGX 1,200,0
 
 | Period status | Who can post | Used for |
 | --- | --- | --- |
+| Not open yet | Nobody | Months of a new year, until someone opens them |
 | Open | Normal posting | Daily work |
 | Adjusting | Adjustment and closing batches only | Accruals, revaluation, year end |
 | Closed | Nobody | Issued statements |

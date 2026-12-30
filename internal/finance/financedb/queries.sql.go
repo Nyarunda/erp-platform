@@ -129,6 +129,21 @@ func (q *Queries) AddValue(ctx context.Context, arg AddValueParams) error {
 	return err
 }
 
+const addYear = `-- name: AddYear :exec
+SELECT add_fiscal_year($1, to_date($2::text, 'YYYY-MM-DD'), $3)
+`
+
+type AddYearParams struct {
+	CompanyID int32
+	Starts    string
+	Months    int32
+}
+
+func (q *Queries) AddYear(ctx context.Context, arg AddYearParams) error {
+	_, err := q.db.Exec(ctx, addYear, arg.CompanyID, arg.Starts, arg.Months)
+	return err
+}
+
 const deleteAccount = `-- name: DeleteAccount :one
 DELETE FROM accounts WHERE company_id = $1 AND account_id = $2 RETURNING code, name
 `
@@ -374,6 +389,47 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 	return items, nil
 }
 
+const listPeriods = `-- name: ListPeriods :many
+SELECT period_id, year_id, period_no, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends, status
+FROM periods WHERE company_id = $1 ORDER BY periods.starts
+`
+
+type ListPeriodsRow struct {
+	PeriodID int32
+	YearID   int32
+	PeriodNo int32
+	Starts   string
+	Ends     string
+	Status   string
+}
+
+func (q *Queries) ListPeriods(ctx context.Context, companyID int32) ([]ListPeriodsRow, error) {
+	rows, err := q.db.Query(ctx, listPeriods, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPeriodsRow
+	for rows.Next() {
+		var i ListPeriodsRow
+		if err := rows.Scan(
+			&i.PeriodID,
+			&i.YearID,
+			&i.PeriodNo,
+			&i.Starts,
+			&i.Ends,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listValues = `-- name: ListValues :many
 SELECT value_id, dimension_id, code, name, parent_id, is_group, is_active FROM dimension_values ORDER BY code
 `
@@ -414,6 +470,72 @@ func (q *Queries) ListValues(ctx context.Context) ([]ListValuesRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listYears = `-- name: ListYears :many
+SELECT year_id, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends
+FROM fiscal_years WHERE company_id = $1 ORDER BY fiscal_years.starts
+`
+
+type ListYearsRow struct {
+	YearID int32
+	Starts string
+	Ends   string
+}
+
+func (q *Queries) ListYears(ctx context.Context, companyID int32) ([]ListYearsRow, error) {
+	rows, err := q.db.Query(ctx, listYears, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListYearsRow
+	for rows.Next() {
+		var i ListYearsRow
+		if err := rows.Scan(&i.YearID, &i.Starts, &i.Ends); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeYear = `-- name: RemoveYear :exec
+SELECT remove_fiscal_year($1, $2)
+`
+
+type RemoveYearParams struct {
+	CompanyID int32
+	YearID    int32
+}
+
+func (q *Queries) RemoveYear(ctx context.Context, arg RemoveYearParams) error {
+	_, err := q.db.Exec(ctx, removeYear, arg.CompanyID, arg.YearID)
+	return err
+}
+
+const setPeriodStatus = `-- name: SetPeriodStatus :exec
+SELECT set_period_status($1, $2, $3, $4)
+`
+
+type SetPeriodStatusParams struct {
+	CompanyID int32
+	PeriodID  int32
+	Status    string
+	Reason    string
+}
+
+func (q *Queries) SetPeriodStatus(ctx context.Context, arg SetPeriodStatusParams) error {
+	_, err := q.db.Exec(ctx, setPeriodStatus,
+		arg.CompanyID,
+		arg.PeriodID,
+		arg.Status,
+		arg.Reason,
+	)
+	return err
 }
 
 const updateAccount = `-- name: UpdateAccount :execrows
