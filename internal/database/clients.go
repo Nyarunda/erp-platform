@@ -122,6 +122,16 @@ func (c *Clients) TenantByCode(ctx context.Context, code string) (int32, error) 
 	return id, nil
 }
 
+// Tenants lists the tenants whose databases are ready.
+func (c *Clients) Tenants(ctx context.Context) ([]int32, error) {
+	rows, _ := c.directory.Query(ctx, "SELECT tenant_id FROM clients WHERE is_ready ORDER BY tenant_id")
+	tenants, err := pgx.CollectRows(rows, pgx.RowTo[int32])
+	if err != nil {
+		return nil, fmt.Errorf("list the tenants: %w", err)
+	}
+	return tenants, nil
+}
+
 // InTenant runs work in one transaction in the tenant's own database.
 func (c *Clients) InTenant(ctx context.Context, tenantID int32, work func(pgx.Tx) error) error {
 	client, err := c.client(ctx, tenantID)

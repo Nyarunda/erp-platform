@@ -66,6 +66,9 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Periods | A period is not open yet, open, adjusting or closed. Only database functions change it, and they refuse a wrong order | A wrong date cannot post into a future month, and no program mistake can reopen a reported one | Built in item 4 |
 | Posting | Two database functions write the ledger, `post_batch` and `reverse_batch`. The server's role can only call them. A refusal names a rule, and the server makes the sentence | No program mistake can write a wrong entry, and every module gets the same checks | Built in item 5 |
 | Work on many documents | The page sends one request for each and shows the progress. Each document is saved by itself | Nobody waits for a long job, it can stop at any point, and there is no background job to get stuck | Built with journal batches |
+| Approvals | One engine for every document. A document gives its amount, the dimension values of its lines and a fingerprint of its content, and asks again when it is completed. A request copies its steps from the setup | A new document type needs no new approval code, a later change of the document or the setup cannot pass unseen, and amounts come from the ledger lines | Built with journals |
+| Substitutes | Looked up when someone answers. Nothing is reassigned | They work at once for older requests too, and end by themselves | Built with approvals |
+| Notifications and reminders | In the app, written by one function. The server sends reminders every hour, and several servers can do it at once | No separate job to install, and email can be added in one place | Built with approvals |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
 | Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Tested in roadmap item 1 |
@@ -131,4 +134,4 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 ## Not designed in detail yet
 
-Posting policy format, approval steps, country tax rules, bank file formats, app installation and client-server deployment. Each gets its own feature spec.
+Posting policy format, country tax rules, bank file formats, app installation and client-server deployment. Each gets its own feature spec.

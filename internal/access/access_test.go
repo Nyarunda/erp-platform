@@ -218,6 +218,21 @@ func (p *person) branches() map[string]int32 {
 	return ids
 }
 
+// fillApprovals puts a row in every table for approvals.
+const fillApprovals = `;
+	INSERT INTO approval_flows (tenant_id, kind, name, place, is_active, allow_own) SELECT tenant_id, 'x', 'X', 1, true, false FROM tenants;
+	INSERT INTO approval_steps (tenant_id, flow_id, step_no, name, needed) SELECT tenant_id, flow_id, 1, 'X', 1 FROM approval_flows;
+	INSERT INTO approval_step_approvers (tenant_id, flow_id, step_no, after_days) SELECT tenant_id, flow_id, 1, 0 FROM approval_flows;
+	INSERT INTO user_managers SELECT tenant_id, min(user_id), max(user_id) FROM users GROUP BY tenant_id;
+	INSERT INTO substitutes (tenant_id, user_id, substitute_id, starts_at, ends_at) SELECT tenant_id, user_id, manager_id, now(), now() + interval '1 day' FROM user_managers;
+	INSERT INTO approval_requests (tenant_id, kind, company_id, document_id, title, amount, currency, places, picture, content_hash, note, flow_name, allow_own, sender_id, prepared_by)
+	  SELECT tenant_id, 'x', company_id, '1', 'X', 1, 'KES', '[]', '{}', '', '', 'X', false, user_id, '{}' FROM companies JOIN user_managers USING (tenant_id);
+	INSERT INTO approval_request_steps SELECT tenant_id, request_id, 1, 'X', 1 FROM approval_requests;
+	INSERT INTO approval_request_approvers (tenant_id, request_id, step_no, user_id, after_days) SELECT tenant_id, request_id, 1, sender_id, 0 FROM approval_requests;
+	INSERT INTO approval_answers (tenant_id, request_id, step_no, user_id, is_approval, comment) SELECT tenant_id, request_id, 1, sender_id, true, '' FROM approval_requests;
+	INSERT INTO approval_passes (tenant_id, request_id, step_no, user_id, to_user_id, reason) SELECT tenant_id, request_id, 1, user_id, manager_id, 'x' FROM approval_requests JOIN user_managers USING (tenant_id);
+	INSERT INTO notifications (tenant_id, user_id, subject, title, detail, link) SELECT tenant_id, user_id, 'x', 'X', '', '/x' FROM users`
+
 // fillFinance puts a row in every finance table.
 func (p *person) fillFinance(value int32) {
 	p.w.t.Helper()
@@ -236,7 +251,7 @@ func (p *person) fillFinance(value int32) {
 		INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
 		  SELECT tenant_id, company_id, '{}', user_id, user_id FROM companies JOIN users USING (tenant_id);
 		INSERT INTO journal_batches (tenant_id, company_id, name, created_by) SELECT tenant_id, company_id, 'Batch', min(user_id) FROM companies JOIN users USING (tenant_id) GROUP BY 1, 2;
-		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies`)
+		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies`+fillApprovals)
 	if err != nil {
 		p.w.t.Fatal(err)
 	}
@@ -927,5 +942,30 @@ func TestCreateTenant(t *testing.T) {
 	}
 	if _, err := w.admin.Exec(ctx, "INSERT INTO tenants (tenant_id, code, name) VALUES (99, 'second', 'Second')"); err == nil {
 		t.Error("one database accepted two organisations")
+	}
+}
+
+func TestAutomaticRequestsDoNotKeepASessionAlive(t *testing.T) {
+	w := newWorld(t)
+	p := w.organisation("alpha")
+	for name, need := range map[string]Need{"automatic": {Automatic: true}, "by the user": {}} {
+		if err := p.signIn(); err != nil {
+			t.Fatal(err)
+		}
+		db := w.adminOf("alpha")
+		if _, err := db.Exec(ctx, "UPDATE sessions SET last_used_at = now() - interval '29 minutes'"); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.do(need, func(*Session) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		var kept bool
+		if err := db.QueryRow(ctx, "SELECT bool_or(last_used_at > now() - interval '1 minute') FROM sessions").Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if kept == need.Automatic {
+			t.Errorf("a request %s: kept alive is %t", name, kept)
+		}
+		w.clock = w.clock.Add(time.Minute) // a code works once
 	}
 }

@@ -54,6 +54,8 @@ http://localhost:8080/status shows whether the server and the database are worki
 
 `bin/erp list-tenants` shows every organisation and its database. To back one up, see [backup.md](backup.md). After each new version, run `bin/erp migrate` before starting the server. It updates the database of every organisation.
 
+The server sends reminders about late approvals every hour by itself. No other job is needed, and several servers can run at once.
+
 `bin/erp check-ledger` compares the balances of every organisation with its ledger. It lists each difference, and fails when there is one. Run it every night.
 
 If the only administrator cannot sign in, make a new link with `bin/erp reset-sign-in -code demo -email you@example.com`.

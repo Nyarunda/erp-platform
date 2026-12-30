@@ -33,6 +33,7 @@ const otherPages = [
   { path: '/categories', name: 'Categories', hint: 'How accounts are grouped in reports', permission: 'accounts.view' },
   { path: '/dimensions', name: 'Dimensions', hint: 'What you compare results by, such as branch', permission: 'accounts.view' },
   { path: '/periods', name: 'Periods', hint: 'Fiscal years, and which months are open', permission: 'periods.view' },
+  { path: '/approval-setup', name: 'Approval setup', hint: 'Who approves what, for all companies', permission: 'approvals.manage' },
 ].filter((p) => session.canIn(p.permission))
 const mayChange = computed(() => may('posting.manage'))
 

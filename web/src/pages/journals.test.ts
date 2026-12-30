@@ -38,6 +38,7 @@ beforeEach(() => {
   answers['GET companies/5/journals'] = { body: [] }
   answers['GET companies/5/journal-drafts'] = { body: [] }
   answers['GET companies/5/journal-batches'] = { body: [] }
+  answers['GET companies/5/journal-approval'] = { body: { on: false } }
   answers['GET companies/5/journal-templates'] = { body: [] }
   answers['GET companies/5/journals/9'] = { body: journal }
 })

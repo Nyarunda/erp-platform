@@ -29,3 +29,28 @@ sql:
           - db_type: pg_catalog.numeric
             nullable: true
             go_type: github.com/shopspring/decimal.NullDecimal
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/approval/queries.sql
+    gen:
+      go:
+        package: approvaldb
+        out: internal/approval/approvaldb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        overrides:
+          # Money is never floating point.
+          - db_type: pg_catalog.numeric
+            go_type: github.com/shopspring/decimal.Decimal
+          - db_type: pg_catalog.numeric
+            nullable: true
+            go_type: github.com/shopspring/decimal.NullDecimal
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/notify/queries.sql
+    gen:
+      go:
+        package: notifydb
+        out: internal/notify/notifydb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
