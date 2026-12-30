@@ -764,3 +764,124 @@ func TestTenantDoesNotCarryOver(t *testing.T) {
 		}
 	}
 }
+
+// customers adds a group on DEBTORS with C1, C2 and one that is switched off, and returns their numbers.
+func (l *ledger) customers() map[string]int32 {
+	l.t.Helper()
+	l.must(l.exec(`INSERT INTO posting_groups (tenant_id, company_id, sub_type, name, account_id, account_type)
+		SELECT 1, 1, 'customer', 'Shops', account_id, account_type FROM accounts WHERE code = 'DEBTORS'`))
+	l.must(l.exec(`INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active)
+		SELECT 1, 1, 'customer', group_id, v.code, 'Shop ' || v.code, v.code <> 'C3' FROM posting_groups, (VALUES ('C1'), ('C2'), ('C3')) v (code) WHERE name = 'Shops'`))
+	return l.numbers("SELECT code, sub_account_id FROM sub_accounts")
+}
+
+// on is a line on a sub-account.
+func on(sub int32, amount string) fields { return fields{"subAccount": sub, "amount": amount} }
+
+const subBalances = `SELECT coalesce(string_agg(code || ' ' || trim_scale(net), '; ' ORDER BY code), '') FROM (
+	SELECT s.code, sum(e.amount) AS net FROM gl_entries e JOIN sub_accounts s USING (tenant_id, company_id, sub_account_id) GROUP BY s.code) x`
+
+func TestSubAccountLines(t *testing.T) {
+	l := newLedger(t)
+	c := l.customers()
+	first, err := l.send(l.request(on(c["C1"], "100"), on(c["C2"], "50"), l.line("BANK -150")))
+	l.must(err)
+	l.same("entries", l.text(entriesOf, first), "DEBTORS 100; DEBTORS 50; BANK -150")
+	l.same("customers", l.text(subBalances), "C1 100; C2 50")
+
+	module := l.request(l.line("DEBTORS 10"), l.line("BANK -10"))
+	module.src = "invoice" // nobody may leave out the customer, not even a module
+	for _, x := range []struct {
+		in     request
+		rule   string
+		detail string
+	}{
+		{module, "posting_account_detail", `"subject": "customer"`},
+		{l.request(l.line("BANK -10"), l.line("DEBTORS 10")), "posting_account_detail", `"line": "2"`},
+		{l.request(l.line("BANK -10"), on(c["C3"], "10")), "posting_sub_account_off", `"subject": "C3 Shop C3"`},
+		{l.request(l.line("BANK -10"), on(9999, "10")), "posting_sub_account_unknown", `"line": "2"`},
+	} {
+		_, err := l.send(x.in)
+		l.refused(err, x.rule)
+		if broken, ok := err.(*pgconn.PgError); !ok || !strings.Contains(broken.Detail, x.detail) {
+			t.Errorf("%s: got %+v", x.rule, broken)
+		}
+	}
+
+	// The rules of the control account count for its customers.
+	l.rule("DEBTORS", "PRODUCT", "default", "LOANS")
+	batch, err := l.send(l.request(on(c["C1"], "10"), l.line("BANK -10")))
+	l.must(err)
+	l.same("a default", l.text(entriesOf, batch), "DEBTORS 10 LOANS; BANK -10")
+
+	l.must(l.exec("UPDATE sub_accounts SET is_active = false WHERE code = 'C1'"))
+	for _, b := range []int64{first, batch} {
+		_, err = l.reverse(b, "2026-01-20", "normal")
+		l.must(err)
+	}
+	l.same("customers", l.text(subBalances), "C1 0; C2 0")
+	l.agrees()
+}
+
+func TestPostedSubAccountsStay(t *testing.T) {
+	l := newLedger(t)
+	broken := func(err error, constraint string) {
+		t.Helper()
+		if e, ok := err.(*pgconn.PgError); !ok || e.ConstraintName != constraint {
+			t.Errorf("got %v, want %s", err, constraint)
+		}
+	}
+	l.admin(`INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
+		SELECT 1, 1, 'TILL', 'Till', false, category_id, kind, 'cash' FROM account_categories WHERE code = 'A'`)
+	l.accounts = l.numbers("SELECT code, account_id FROM accounts")
+	l.post("RENT 10", "BANK -10")
+	newGroup := `INSERT INTO posting_groups (tenant_id, company_id, sub_type, name, account_id, account_type)
+		SELECT 1, 1, 'bank', name, account_id, account_type FROM accounts WHERE code = $1`
+	broken(l.exec(newGroup, "BANK"), "posting_groups_account_used") // it has lines without a bank account
+	l.must(l.exec(newGroup, "USD"))
+	c := l.customers()
+	l.must(l.exec(`INSERT INTO posting_groups (tenant_id, company_id, sub_type, name, account_id, account_type) SELECT 1, 1, 'customer', 'Schools', account_id, account_type FROM posting_groups WHERE name = 'Shops'`))
+	_, err := l.send(l.request(on(c["C1"], "10"), l.line("BANK -10")))
+	l.must(err)
+
+	move := "UPDATE sub_accounts SET group_id = (SELECT group_id FROM posting_groups WHERE name = 'Schools') WHERE code = $1"
+	broken(l.exec(move, "C1"), "sub_accounts_posted")
+	l.must(l.exec(move, "C2"))
+	broken(l.exec("DELETE FROM sub_accounts WHERE code = 'C1'"), "gl_entries_sub_account")
+	broken(l.exec("DELETE FROM posting_groups WHERE name = 'Shops'"), "sub_accounts_group")
+	repoint := "UPDATE posting_groups SET (account_id, account_type) = (SELECT account_id, account_type FROM accounts WHERE code = 'OLD') WHERE name = $1"
+	broken(l.exec(repoint, "Shops"), "posting_groups_posted")
+	l.must(l.exec(repoint, "Schools"))
+	broken(l.exec("UPDATE accounts SET account_type = 'general' WHERE code = 'OLD'"), "posting_groups_account")
+
+	// A change that comes while a posting is being saved waits for it, and is then refused.
+	during := func(line fields, constraint, sql string, values ...any) {
+		t.Helper()
+		changed := make(chan error, 1)
+		l.must(l.db.InTenant(ctx, 1, func(tx pgx.Tx) error {
+			lines, err := json.Marshal([]fields{line, l.line("BANK -10")})
+			if err != nil {
+				return err
+			}
+			l.keys++
+			if _, err := tx.Exec(ctx, "SELECT post_batch(1, NULL, $1, '2026-01-15', 'normal', 'journal', NULL, '', '', $2)", fmt.Sprint("key-", l.keys), lines); err != nil {
+				return err
+			}
+			go func() { changed <- l.exec(sql, values...) }()
+			select {
+			case err := <-changed:
+				return fmt.Errorf("the change did not wait: %v", err)
+			case <-time.After(200 * time.Millisecond):
+				return nil
+			}
+		}))
+		broken(<-changed, constraint)
+	}
+	d := l.numbers("SELECT code, sub_account_id FROM sub_accounts")
+	l.must(l.exec("UPDATE posting_groups SET (account_id, account_type) = (SELECT account_id, account_type FROM accounts WHERE code = 'DEBTORS') WHERE name = 'Schools'"))
+	l.must(l.exec("UPDATE sub_accounts SET is_active = true, group_id = (SELECT group_id FROM posting_groups WHERE name = 'Schools') WHERE code = 'C3'"))
+	during(on(d["C2"], "10"), "posting_groups_posted", repoint, "Schools")
+	during(on(d["C3"], "10"), "sub_accounts_posted", "UPDATE sub_accounts SET group_id = (SELECT group_id FROM posting_groups WHERE name = 'Shops') WHERE code = 'C3'")
+	during(l.line("TILL 10"), "posting_groups_account_used", newGroup, "TILL")
+	l.agrees()
+}

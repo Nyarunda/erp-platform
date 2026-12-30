@@ -1,0 +1,53 @@
+{
+ "feature": "account-types",
+ "title": "Account types on journal lines",
+ "scripts": [
+  {
+   "id": "1",
+   "title": "Add customers and post to them",
+   "who": "Finance administrator",
+   "where": "Finance setup, Customers, then Journals",
+   "prepare": "A receivable account without postings, such as 1100 Trade debtors",
+   "steps": [
+    "On Finance setup, press Add group, choose Customers, name it Shops and choose the receivable account",
+    "Open Customers, press Add customer and add two customers",
+    "On Journals, press New journal. On line 1 choose the type Customer and one of them, with a debit of 1000. On line 2 choose G/L account and an income account, with a credit of 1000",
+    "Press Post journal, then open Customers and press the balance of the customer"
+   ],
+   "expected": "The journal shows the customer above its ledger account. The balance is 1,000.00 Dr, and pressing it shows the journal line",
+   "covers": [
+    "acceptance 1"
+   ]
+  },
+  {
+   "id": "2",
+   "title": "Use a bank account in dollars",
+   "who": "Accountant",
+   "where": "Bank accounts, then Journals",
+   "prepare": "A ledger account of the type bank in USD without postings, and a group for bank accounts on it",
+   "steps": [
+    "Open Bank accounts and add one in that group",
+    "On a new journal, choose the type Bank account on a line and then this account"
+   ],
+   "expected": "The page asks for the amount in USD, and the line is not finished without it",
+   "covers": [
+    "acceptance 12"
+   ]
+  },
+  {
+   "id": "3",
+   "title": "Load customers from Excel",
+   "who": "Accountant",
+   "where": "Journals",
+   "prepare": "Script 1 is done. A workbook with the headings Type, Account, Debit and Credit, and a line with the type Customer and a code that does not exist",
+   "steps": [
+    "Press New journal, then Load from Excel, and choose the workbook",
+    "Correct the code, save the workbook and choose it again"
+   ],
+   "expected": "First the page names the row with the wrong customer and loads nothing. Then the line shows the customer",
+   "covers": [
+    "acceptance 9"
+   ]
+  }
+ ]
+}

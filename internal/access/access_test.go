@@ -240,13 +240,18 @@ func (p *person) fillFinance(value int32) {
 		INSERT INTO account_categories (tenant_id, code, name, kind) SELECT tenant_id, 'CASH', 'Cash', 'asset' FROM tenants;
 		INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
 		  SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id);
+		INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
+		  SELECT tenant_id, company_id, '1100', 'Debtors', false, category_id, kind, 'receivable' FROM companies JOIN account_categories USING (tenant_id);
+		INSERT INTO posting_groups (tenant_id, company_id, sub_type, name, account_id, account_type)
+		  SELECT tenant_id, company_id, 'customer', 'Shops', account_id, account_type FROM accounts WHERE code = '1100';
+		INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name) SELECT tenant_id, company_id, sub_type, group_id, 'C1', 'Shop' FROM posting_groups;
 		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id);
 		INSERT INTO dimension_rules (tenant_id, company_id, dimension_id, rule) SELECT tenant_id, company_id, dimension_id, 'optional' FROM dimension_companies;
 		INSERT INTO dimensions (tenant_id, code, name) SELECT DISTINCT tenant_id, 'OTHER', 'Other' FROM dimensions;
 		INSERT INTO dimension_combinations (tenant_id, first_dimension_id, second_dimension_id)
 		  SELECT tenant_id, min(dimension_id), max(dimension_id) FROM dimensions GROUP BY tenant_id;
 		INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
-		  SELECT tenant_id, company_id, dimension_id, account_id FROM dimensions d JOIN accounts a USING (tenant_id) WHERE d.code = 'BRANCH';
+		  SELECT tenant_id, company_id, dimension_id, account_id FROM dimensions d JOIN accounts a USING (tenant_id) WHERE d.code = 'BRANCH' AND a.code = '1000';
 		INSERT INTO journal_limits SELECT tenant_id, company_id, 1000 FROM companies;
 		INSERT INTO date_limits SELECT tenant_id, company_id, 'UTC' FROM companies;
 		INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)

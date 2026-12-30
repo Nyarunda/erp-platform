@@ -42,6 +42,7 @@ const (
 	PostJournals       Permission = "journals.post"
 	PostAdjustments    Permission = "journals.adjust"
 	ManagePostingRules Permission = "posting.manage"
+	ManageSubAccounts  Permission = "subaccounts.manage"
 
 	SeeLedger Permission = "ledger.view"
 )
@@ -69,6 +70,7 @@ var permissions = map[Permission]struct {
 	PostAdjustments: {perCompany: true, perValue: true,
 		includes: []Permission{PostJournals, SeeJournals, SeeAccounts, SeePeriods}},
 	ManagePostingRules: {perCompany: true, includes: []Permission{SeeAccounts}},
+	ManageSubAccounts:  {perCompany: true, includes: []Permission{SeeAccounts}},
 	SeeLedger:          {perCompany: true, perValue: true, includes: []Permission{SeeAccounts, SeePeriods}},
 }
 

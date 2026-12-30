@@ -1,10 +1,12 @@
 package finance
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
@@ -127,6 +129,7 @@ func ReadTrialBalance(s *access.Session, companyID int32, in BalanceQuery) (Tria
 // LedgerQuery says which lines of the ledger to read.
 type LedgerQuery struct {
 	AccountID int32  // an account, or a group for everything inside it
+	SubID     *int32 // instead of an account: one customer, supplier or other sub-account
 	From      string // empty: from the beginning
 	To        string
 	ValueID   *int32 // only this dimension value and everything inside it
@@ -136,9 +139,17 @@ type LedgerQuery struct {
 // Ledger is the detail of an account or a group between two dates.
 type Ledger struct {
 	Amounts
+	Sub      *LedgerSub   `json:"sub"` // when it is of one sub-account
 	Lines    []LedgerLine `json:"lines"`
 	Next     string       `json:"next"`     // to ask for the lines after these; empty when there are no more
 	Complete bool         `json:"complete"` // false when the user's access is limited
+}
+
+// LedgerSub names the customer, supplier or other account that a ledger is of.
+type LedgerSub struct {
+	TypeName  string `json:"typeName"`
+	Name      string `json:"name"` // with its code
+	AccountID int32  `json:"accountId"`
 }
 
 // LedgerLine is one posted line with the balance after it.
@@ -152,6 +163,7 @@ type LedgerLine struct {
 	Description string          `json:"description"`
 	Note        string          `json:"note"`
 	Account     string          `json:"account"`
+	Sub         string          `json:"sub"` // the customer, supplier or other account behind it, if any
 	Values      []EntryValue    `json:"values"`
 	Debit       decimal.Decimal `json:"debit"`
 	Credit      decimal.Decimal `json:"credit"`
@@ -191,6 +203,18 @@ func ReadLedger(s *access.Session, companyID int32, in LedgerQuery) (Ledger, err
 	for _, a := range accounts {
 		names[a.ID], parents[a.ID] = a.Code+" "+a.Name, a.ParentID
 	}
+	var sub *LedgerSub
+	if in.SubID != nil {
+		row, err := queries(s).GetSubAccount(s.Context(), financedb.GetSubAccountParams{CompanyID: companyID, SubAccountID: *in.SubID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Ledger{}, access.Refuse(access.NotFound, "This account does not exist.")
+		}
+		if err != nil {
+			return Ledger{}, err
+		}
+		kind, _ := findSubType(row.SubType)
+		sub, in.AccountID = &LedgerSub{kind.Name, row.Code + " " + row.Name, row.AccountID}, row.AccountID
+	}
 	if names[in.AccountID] == "" {
 		return Ledger{}, access.Refuse(access.NotFound, "This account does not exist.")
 	}
@@ -201,15 +225,26 @@ func ReadLedger(s *access.Session, companyID int32, in LedgerQuery) (Ledger, err
 
 	q := queries(s)
 	reach, everything := s.Reach(access.SeeLedger, companyID)
-	rows, err := q.ReadLedger(s.Context(), financedb.ReadLedgerParams{CompanyID: companyID, AccountIds: within(parents, in.AccountID),
-		FromDay: from, ToDay: to, AfterDay: after, AfterBatch: afterBatch, AfterLine: afterLine,
-		Reach: reach, Everything: everything, Chosen: chosen, EverySet: everything && chosen == nil, MaxRows: linesPerPage + 1})
+	var rows []financedb.ReadLedgerRow
+	if in.SubID != nil {
+		var list []financedb.ReadSubLedgerRow
+		list, err = q.ReadSubLedger(s.Context(), financedb.ReadSubLedgerParams{CompanyID: companyID, SubAccountID: *in.SubID,
+			FromDay: from, ToDay: to, AfterDay: after, AfterBatch: afterBatch, AfterLine: afterLine,
+			Reach: reach, Everything: everything, Chosen: chosen, MaxRows: linesPerPage + 1})
+		for _, r := range list {
+			rows = append(rows, financedb.ReadLedgerRow(r))
+		}
+	} else {
+		rows, err = q.ReadLedger(s.Context(), financedb.ReadLedgerParams{CompanyID: companyID, AccountIds: within(parents, in.AccountID),
+			FromDay: from, ToDay: to, AfterDay: after, AfterBatch: afterBatch, AfterLine: afterLine,
+			Reach: reach, Everything: everything, Chosen: chosen, EverySet: everything && chosen == nil, MaxRows: linesPerPage + 1})
+	}
 	if err != nil {
 		return Ledger{}, err
 	}
 	sums := rows[0] // there is always one
 	opening := sums.OpeningDebit.Sub(sums.OpeningCredit)
-	out := Ledger{Lines: []LedgerLine{}, Complete: everything,
+	out := Ledger{Sub: sub, Lines: []LedgerLine{}, Complete: everything,
 		Amounts: amounts(opening, Sides{sums.ClosingDebit.Sub(sums.OpeningDebit), sums.ClosingCredit.Sub(sums.OpeningCredit)})}
 	if sums.BatchID == 0 {
 		return out, nil
@@ -231,7 +266,7 @@ func ReadLedger(s *access.Session, companyID int32, in LedgerQuery) (Ledger, err
 	for _, r := range rows {
 		running = running.Add(r.Debit).Sub(r.Credit)
 		line := LedgerLine{BatchID: r.BatchID, Line: r.LineNo, Date: r.Day, Document: r.SourceID, Journal: r.SourceType == "journal",
-			Reference: r.Reference, Description: r.Description, Note: r.Note, Account: names[r.AccountID], Values: []EntryValue{},
+			Reference: r.Reference, Description: r.Description, Note: r.Note, Account: names[r.AccountID], Sub: r.SubAccount, Values: []EntryValue{},
 			Debit: r.Debit, Credit: r.Credit, Balance: balance(running), Currency: r.Currency, CurrencyAmount: r.CurrencyAmount}
 		if line.Journal {
 			line.Document = journalRef(&r.BatchID, &r.SourceID).Number

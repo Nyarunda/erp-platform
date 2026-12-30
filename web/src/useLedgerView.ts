@@ -28,6 +28,8 @@ export function useLedgerView(path: string, load: () => Promise<void>) {
   const to = computed(() => asked('to') ?? usual.value.to)
   const accountId = computed(() => numberOf('account'))
   const valueId = computed(() => numberOf('value'))
+  /** One customer, supplier or other account with a type, instead of an account. */
+  const subId = computed(() => numberOf('sub'))
 
   let prepared: number | undefined
   async function prepare() {
@@ -64,11 +66,14 @@ export function useLedgerView(path: string, load: () => Promise<void>) {
     await refresh()
   }
 
-  type Choice = { company?: number; account?: number | null; from?: string; to?: string; value?: number | null }
+  type Choice = { company?: number; account?: number | null; sub?: number | null; from?: string; to?: string; value?: number | null }
   /** The address of a view with these changes. */
   const address = (page: string, changes: Choice = {}) => {
-    const all: Choice = { company: companyId.value, account: accountId.value, from: from.value, to: to.value, value: valueId.value, ...changes }
-    if (page === '/trial-balance') delete all.account
+    const all: Choice = { company: companyId.value, account: accountId.value, sub: subId.value, from: from.value, to: to.value, value: valueId.value, ...changes }
+    if (page === '/trial-balance') {
+      delete all.account
+      delete all.sub
+    }
     return { path: page, query: Object.fromEntries(Object.entries(all).filter(([, v]) => v !== null && v !== undefined)) }
   }
   /** The same choice again reads it again, as something may have been posted since. */
@@ -87,5 +92,5 @@ export function useLedgerView(path: string, load: () => Promise<void>) {
     return call<T>('GET', `companies/${companyId.value}/${report}?${query}`)
   }
 
-  return { companies, companyId, company, may, busy, error, run: runHere, years, accounts, dimensions, from, to, accountId, valueId, address, choose, chooseCompany, read }
+  return { companies, companyId, company, may, busy, error, run: runHere, years, accounts, dimensions, from, to, accountId, valueId, subId, address, choose, chooseCompany, read }
 }

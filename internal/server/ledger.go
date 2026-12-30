@@ -31,10 +31,17 @@ func (a *api) ledgerRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		if account == nil {
+		sub, err := askedNumber(asked, "sub")
+		if err != nil {
+			return nil, err
+		}
+		if account == nil && sub == nil {
 			return nil, &access.Refusal{Reason: access.Invalid, Message: "Choose an account."}
 		}
-		return finance.ReadLedger(s, company, finance.LedgerQuery{AccountID: *account, From: asked.Get("from"), To: asked.Get("to"),
+		if account == nil {
+			account = new(int32)
+		}
+		return finance.ReadLedger(s, company, finance.LedgerQuery{AccountID: *account, SubID: sub, From: asked.Get("from"), To: asked.Get("to"),
 			ValueID: value, After: asked.Get("after")})
 	}))
 }

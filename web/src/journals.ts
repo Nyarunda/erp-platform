@@ -35,7 +35,7 @@ export const balanceText = (b: Sides) => (toUnits(b.debit) ? `${shown(b.debit)} 
 /** The form that the server reads, or the text as it is when it is not an amount. */
 export const plain = (text: string) => (toUnits(text) === undefined ? text.trim() : text.trim().replaceAll(',', ''))
 
-export const emptyLine = (): JournalLine => ({ accountId: 0, note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] })
+export const emptyLine = (): JournalLine => ({ type: '', accountId: 0, note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] })
 
 export const isEmpty = (l: JournalLine) => !l.accountId && !l.note && !l.debit && !l.credit && !l.currencyAmount
 

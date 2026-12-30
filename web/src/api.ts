@@ -111,6 +111,41 @@ export interface Account {
   currency: string | null
   active: boolean
   control: boolean
+  /** The type that every line on it must name, such as customer. Empty for most accounts. */
+  keptFor: string
+}
+
+/** A type of account on a journal line that has its detail below a ledger account, such as a customer. */
+export interface SubType {
+  code: string
+  name: string
+  plural: string
+  /** The types of ledger account that its groups can use. */
+  accountTypes: string[]
+}
+
+/** Says which ledger account its customers, suppliers or others post to. */
+export interface PostingGroup {
+  id: number
+  type: string
+  name: string
+  accountId: number
+}
+
+/** One customer, supplier, bank account or other account with a type. */
+export interface SubAccount {
+  id: number
+  type: string
+  groupId: number
+  code: string
+  name: string
+  active: boolean
+}
+
+export interface SubAccounts {
+  types: SubType[]
+  groups: PostingGroup[]
+  accounts: SubAccount[]
 }
 
 export interface Value {
@@ -168,6 +203,8 @@ export interface JournalText {
 }
 
 export interface JournalLine {
+  /** Empty for a ledger account, or else what the account is, such as customer. */
+  type: string
   /** 0 when no account is chosen yet. */
   accountId: number
   note: string
@@ -228,6 +265,8 @@ export interface Entry {
   line: number
   accountId: number
   account: string
+  /** The customer, supplier or other account behind it, if any. */
+  sub: { type: string; typeName: string; id: number; code: string; name: string } | null
   note: string
   debit: string
   credit: string
@@ -279,6 +318,8 @@ export interface LedgerLine {
   description: string
   note: string
   account: string
+  /** The customer, supplier or other account behind it. Empty when there is none. */
+  sub: string
   values: Entry['values']
   debit: string
   credit: string
@@ -289,6 +330,8 @@ export interface LedgerLine {
 }
 
 export interface Ledger extends Amounts {
+  /** When it is the ledger of one customer, supplier or other account with a type. */
+  sub: { typeName: string; name: string; accountId: number } | null
   lines: LedgerLine[]
   /** To ask for the lines after these. Empty when there are no more. */
   next: string

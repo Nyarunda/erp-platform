@@ -98,6 +98,7 @@ func plainText(t JournalText) JournalText {
 // posted is a line as it is in the ledger. An approval counts for exactly these lines.
 type posted struct {
 	AccountID              int32
+	SubAccountID           *int32 `json:",omitempty"`
 	Note                   string
 	Debit, Credit, Foreign decimal.Decimal
 	ValueIDs               []int32
@@ -120,7 +121,7 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 	for _, l := range lines {
 		values := slices.Clone(l.ValueIds)
 		slices.Sort(values)
-		content = append(content, posted{l.AccountID, l.Note, l.Debit, l.Credit, l.AccountAmount, values})
+		content = append(content, posted{l.AccountID, l.SubAccountID, l.Note, l.Debit, l.Credit, l.AccountAmount, values})
 		d.Places = append(d.Places, l.ValueIds)
 		if !l.IsAutomatic {
 			d.Amount = d.Amount.Add(l.Debit)
@@ -151,7 +152,11 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 		if !e.CurrencyAmount.Equal(e.Debit.Sub(e.Credit)) {
 			note = strings.TrimSpace(note + " (" + e.Currency + " " + e.CurrencyAmount.String() + ")")
 		}
-		d.Picture.Rows = append(d.Picture.Rows, []string{e.Account, note, strings.Join(values, ", "), side(e.Debit), side(e.Credit)})
+		account := e.Account
+		if e.Sub != nil {
+			account = fmt.Sprintf("%s %s %s (%s)", e.Sub.TypeName, e.Sub.Code, e.Sub.Name, e.Account)
+		}
+		d.Picture.Rows = append(d.Picture.Rows, []string{account, note, strings.Join(values, ", "), side(e.Debit), side(e.Credit)})
 	}
 	return d, nil
 }

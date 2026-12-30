@@ -6,7 +6,7 @@ import { dayBefore, yearToDate } from '../periods'
 import { router } from '../router'
 import { answers, branches, me, open, press, sent, type Page } from '../testing'
 
-const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false }
+const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false, keptFor: '' }
 const accounts: Account[] = [
   { ...account, id: 1, code: '1000', name: 'Money', group: true },
   { ...account, id: 2, code: '1010', name: 'Bank', parentId: 1 },
@@ -26,10 +26,10 @@ const balance: TrialBalance = {
   complete: true,
 }
 const line: LedgerLine = {
-  batchId: 9, line: 2, date: '2026-02-05', document: 'JV-00001', journal: true, reference: 'R1', description: 'Rent', note: 'Shop', account: '1010 Bank',
+  batchId: 9, line: 2, date: '2026-02-05', document: 'JV-00001', journal: true, reference: 'R1', description: 'Rent', note: 'Shop', account: '1010 Bank', sub: '',
   values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }], debit: '0', credit: '30', balance: { debit: '0', credit: '130' }, currency: 'KES', currencyAmount: '-30',
 }
-const ledger: Ledger = { opening: row.opening, movement: row.movement, closing: row.closing, lines: [line], next: '', complete: true }
+const ledger: Ledger = { sub: null, opening: row.opening, movement: row.movement, closing: row.closing, lines: [line], next: '', complete: true }
 
 /** Answers one of the reports, whatever is asked for. */
 const report = (query: string, body: unknown) => (answers[`GET companies/5/${query}`] = { body })
@@ -149,4 +149,22 @@ test('says when there is no fiscal year', async () => {
 test('says when nothing is posted', async () => {
   report('trial-balance?from=2026-01-01&to=2026-02-28', { rows: [], total: { opening: nil, movement: nil, closing: nil }, complete: true })
   expect((await open('/trial-balance')).text()).toContain('Nothing is posted up to 28 Feb 2026')
+})
+
+test('shows the lines of one customer, and leaves it for another account', async () => {
+  const one = { ...ledger, sub: { typeName: 'Customer', name: 'C1 Amina Stores', accountId: 2 }, next: '2026-02-05 9 2' }
+  report(`ledger?${february}&sub=6`, one)
+  report(`ledger?${february}&sub=6&after=2026-02-05+9+2`, { ...one, next: '' })
+  const page = await open(`/ledger?company=5&sub=6&${february}`)
+  expect(page.get('h1').text()).toBe('Ledger: C1 Amina Stores')
+  expect(page.text()).toContain('Only this customer')
+  await press(page, 'Show the next lines')
+  expect(lastRead()).toBe(`GET companies/5/ledger?${february}&sub=6&after=2026-02-05+9+2`)
+  await page.get('main form').trigger('submit') // the same account keeps the customer
+  await flushPromises()
+  expect(lastRead()).toBe(`GET companies/5/ledger?${february}&sub=6`)
+  await page.findAll('a').find((a) => a.text() === 'Show the whole account')!.trigger('click')
+  await flushPromises()
+  expect(lastRead()).toBe(`GET companies/5/ledger?${february}&account=2`)
+  expect(page.get('h1').text()).toBe('Ledger: 1010 Bank')
 })

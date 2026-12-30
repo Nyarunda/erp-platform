@@ -49,7 +49,7 @@ function edit(account?: Account) {
     ? { ...account }
     : {
         id: 0, code: '', name: '', parentId: null, group: false, categoryId: inOrder(categories.value)[0]!.row.id,
-        type: 'general', currency: null, active: true, control: false,
+        type: 'general', currency: null, active: true, control: false, keptFor: '',
       }
 }
 

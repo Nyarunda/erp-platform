@@ -183,6 +183,10 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
 	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
 
+	"GET /api/companies/1/sub-accounts": false, "GET /api/companies/1/sub-balances": false, "POST /api/companies/1/sub-accounts": false,
+	"PUT /api/companies/1/sub-accounts/1": false, "DELETE /api/companies/1/sub-accounts/1": false,
+	"POST /api/companies/1/posting-groups": false, "PUT /api/companies/1/posting-groups/1": false, "DELETE /api/companies/1/posting-groups/1": false,
+
 	"GET /api/companies/1/trial-balance": false, "GET /api/companies/1/ledger": false,
 
 	"GET /api/approval-setup": false, "POST /api/approval-flows": false, "PUT /api/approval-flows/1": false, "DELETE /api/approval-flows/1": false,
@@ -202,7 +206,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "approvals.go"} {
+	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "subaccounts.go", "approvals.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

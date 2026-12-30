@@ -49,6 +49,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Dimensions | Unlimited, in trees, stored as dimension sets | New analysis without new columns | Decided |
 | Branch or fund balance | Clearing lines are added automatically | Each branch has its own balance sheet | Recommended, prototyped |
 | Module detail | Stock, assets and open items are written in the same transaction as the ledger | Each module always agrees with its control account | Recommended |
+| Customers, suppliers and bank accounts | A sub-account on the ledger line itself. Its group gives the control account, which then takes no other lines. An app registers its own types, such as savings accounts | The detail cannot differ from the ledger, and a new type needs no change to the posting service | Asked for by the owner on 30 December 2026 |
 | Stock value | Weighted average for each location; no negative stock; late costs are new entries | Exact cost, and nothing posted is rewritten | Recommended, rules simulated |
 | Goods received | Posted at once against goods received not invoiced | Stock and debts are right before the invoice arrives | Recommended |
 | Depreciation | Main book posts, other books report; one run with a preview | Tax and accounting lives can differ | Recommended |

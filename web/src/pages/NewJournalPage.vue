@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   call, type Account, type Combination, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine,
-  type JournalRef, type JournalTemplate, type JournalText, type PostingRules, type UsedReference,
+  type JournalRef, type JournalTemplate, type JournalText, type PostingRules, type SubAccounts, type UsedReference,
 } from '../api'
 import { approvalStatuses } from '../approvals'
 import AccountInput from '../components/AccountInput.vue'
@@ -12,6 +12,7 @@ import ErrorNote from '../components/ErrorNote.vue'
 import { linesFrom } from '../journalLines'
 import { dayName, emptyLine, isEmpty, money, net, newKey, notTogether, plain, ruleFor, sum, today, todayIn, toUnits } from '../journals'
 import { monthName } from '../periods'
+import { choicesOf, ledgerAccountOf, ledgerType, noSubAccounts } from '../subAccounts'
 import { indent, inOrder } from '../tree'
 import { useToasts } from '../stores/toasts'
 import { useAction } from '../useAction'
@@ -32,7 +33,8 @@ const lineOf = (l: JournalLine): Line => ({
   debit: tidied(l.debit),
   credit: tidied(l.credit),
   currencyAmount: tidied(l.currencyAmount),
-  accountId: choices.value.some((a) => a.id === l.accountId) ? l.accountId : 0, // it may be switched off since
+  type: l.type ?? '', // a draft from before there were types has none
+  accountId: (choices.value[l.type ?? ''] ?? []).some((a) => a.id === l.accountId) ? l.accountId : 0, // it may be switched off since
   valueIds: [...l.valueIds],
   row: ++rows,
 })
@@ -52,6 +54,7 @@ const templateId = ref<number | null>(null)
 /** The form for saving this journal as a template, while it is open. */
 const naming = ref<{ id: number; name: string }>()
 const accounts = ref<Account[]>([])
+const subs = ref<SubAccounts>(noSubAccounts)
 const dimensions = ref<Dimension[]>([])
 const combinations = ref<Combination[]>([])
 const showAll = ref(false)
@@ -59,12 +62,14 @@ const years = ref<FiscalYear[]>([])
 const rules = ref<PostingRules>({ balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [] })
 const key = newKey() // one for this page, so that a second press cannot post twice
 
-const choices = computed(() => accounts.value.filter((a) => !a.group && !a.control && a.active))
+const types = computed(() => [ledgerType, ...subs.value.types])
+/** What a line can use, for each type. */
+const choices = computed(() => Object.fromEntries(types.value.map((t) => [t.code, choicesOf(t.code, accounts.value, subs.value)])))
 
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, c, y, r, b, t, s] = await Promise.all([
+  const [a, d, c, y, r, b, t, s, u] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<Combination[]>('GET', 'dimension-combinations'),
@@ -73,8 +78,10 @@ void run(async () => {
     call<JournalBatch[]>('GET', `${from}/journal-batches`),
     call<JournalTemplate[]>('GET', `${from}/journal-templates`),
     call<{ on: boolean }>('GET', `${from}/journal-approval`),
+    call<SubAccounts>('GET', `${from}/sub-accounts`),
   ])
   accounts.value = a
+  subs.value = u
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
   combinations.value = c
   years.value = y
@@ -106,7 +113,7 @@ async function start(from: string) {
     const old = await call<Journal>('GET', `${from}/journals/${route.query.copy}`)
     const side = (text: string) => (toUnits(text) ? money(toUnits(text)!) : '')
     const lines = old.entries.filter((e) => !e.automatic).map((e) => lineOf({
-      accountId: e.accountId, note: e.note, debit: side(e.debit), credit: side(e.credit), valueIds: e.values.map((v) => v.id),
+      type: e.sub?.type ?? '', accountId: e.sub?.id ?? e.accountId, note: e.note, debit: side(e.debit), credit: side(e.credit), valueIds: e.values.map((v) => v.id),
       currencyAmount: e.currency === company.value?.currency ? '' : side(e.currencyAmount.replace('-', '')),
     }))
     return { date: today(), reference: old.reference, description: old.description, lines }
@@ -125,7 +132,7 @@ function useTemplate() {
 
 /** The panel for loading lines from Excel, while it is open. */
 const loading = ref<{ problems: string[] }>()
-const headings = computed(() => ['Account', 'Note', 'Debit', 'Credit', ...dimensions.value.map((d) => d.name)])
+const headings = computed(() => ['Type', 'Account', 'Note', 'Debit', 'Credit', ...dimensions.value.map((d) => d.name)])
 
 /** Only fills in the page. What it loads is saved and checked like typed lines. */
 async function load(event: Event) {
@@ -136,7 +143,7 @@ async function load(event: Event) {
   let loaded
   try {
     const { readWorkbook } = await import('../workbook')
-    loaded = linesFrom(readWorkbook(new Uint8Array(await file.arrayBuffer())), accounts.value, dimensions.value, rules.value.rules)
+    loaded = linesFrom(readWorkbook(new Uint8Array(await file.arrayBuffer())), accounts.value, dimensions.value, rules.value.rules, subs.value)
   } catch {
     loaded = { lines: [], unused: [], problems: ['This file cannot be read. In Excel, press Save As and choose Excel Workbook (.xlsx), up to 5 MB.'] }
   }
@@ -171,13 +178,14 @@ watch(() => form.value?.reference, () => {
 })
 watch(form, (now, before) => now && now !== before && void findReference())
 
+const ledgerAccount = (l: JournalLine) => ledgerAccountOf(l, accounts.value, subs.value)
 const otherCurrency = (l: JournalLine) => {
-  const own = accounts.value.find((a) => a.id === l.accountId)?.currency
+  const own = ledgerAccount(l)?.currency
   return own && own !== company.value?.currency ? own : ''
 }
 const hasOtherCurrency = computed(() => form.value?.lines.some(otherCurrency) ?? false)
 
-const ruleOf = (l: JournalLine, d: Dimension) => ruleFor(rules.value.rules, accounts.value, l.accountId, d.id)
+const ruleOf = (l: JournalLine, d: Dimension) => ruleFor(rules.value.rules, accounts.value, ledgerAccount(l)?.id ?? 0, d.id)
 const valueOf = (l: JournalLine, d: Dimension) => d.values.find((v) => l.valueIds.includes(v.id))?.id ?? null
 function setValue(l: JournalLine, d: Dimension, value: number | null) {
   l.valueIds = l.valueIds.filter((id) => !d.values.some((v) => v.id === id))
@@ -201,6 +209,12 @@ function setAccount(l: JournalLine, id: number) {
     const only = rule?.rule === 'default' || (rule?.rule === 'within' && d.values.some((v) => v.id === rule.valueId && !v.group && v.active))
     if (only && !valueOf(l, d)) setValue(l, d, rule!.valueId)
   }
+}
+
+/** Another type has other accounts. */
+function setType(l: JournalLine, type: string) {
+  l.type = type
+  setAccount(l, 0)
 }
 
 /** Writes an amount as it was understood. A line has a debit or a credit, not both. */
@@ -381,7 +395,7 @@ async function post(f: NonNullable<typeof form.value>) {
       </label>
     </div>
 
-    <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
+    <div class="mt-3 grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_17rem]">
       <div class="min-w-0 space-y-4" :inert="locked">
         <div class="card grid gap-4 sm:grid-cols-[1fr_1fr_2fr]">
           <label class="label">Date <input v-model="form.date" type="date" class="input" name="date" required /></label>
@@ -390,7 +404,7 @@ async function post(f: NonNullable<typeof form.value>) {
         </div>
         <section v-if="loading" class="card space-y-3" aria-labelledby="load">
           <h2 id="load" class="section-title">Load lines from Excel</h2>
-          <p>The first row needs these headings: <strong>{{ headings.join(', ') }}</strong>. Accounts are found by their code. For an account in another currency, add the column <strong>Currency amount</strong>.</p>
+          <p>The first row needs these headings: <strong>{{ headings.join(', ') }}</strong>. Accounts are found by their code. <strong>Type</strong> can be {{ types.map((t) => t.name).join(', ') }}; leave it out if every line is a G/L account. For an account in another currency, add the column <strong>Currency amount</strong>.</p>
           <label class="label max-w-md">Excel workbook <input type="file" class="input" name="workbook" accept=".xlsx" @change="load" /></label>
           <p class="hint">This replaces the lines below. Nothing is saved until you save or post the journal.</p>
           <div v-if="loading.problems.length" role="alert">
@@ -400,12 +414,12 @@ async function post(f: NonNullable<typeof form.value>) {
           <button type="button" class="button-plain" @click="loading = undefined">Cancel</button>
         </section>
         <div class="card p-0!">
-          <datalist id="accounts"><option v-for="a in choices" :key="a.id" :value="`${a.code} ${a.name}`" /></datalist>
+          <datalist v-for="(list, type) in choices" :id="`accounts-${type}`" :key="type"><option v-for="a in list" :key="a.id" :value="`${a.code} ${a.name}`" /></datalist>
           <div class="relative overflow-x-auto">
             <table class="w-full text-left tabular-nums">
               <thead>
                 <tr class="text-muted-foreground *:h-10 *:border-b *:border-border *:px-1.5 *:font-medium">
-                  <th class="w-8 pl-4!"><span class="sr-only">Line</span></th><th class="min-w-52">Account</th><th class="min-w-36">Note</th>
+                  <th class="w-8 pl-4!"><span class="sr-only">Line</span></th><th class="min-w-36">Type</th><th class="min-w-52">Account</th><th class="min-w-36">Note</th>
                   <th v-for="d in columns" :key="d.id" class="min-w-36">{{ d.name }}</th>
                   <th v-if="hasOtherCurrency" class="min-w-32 text-right">In its currency</th>
                   <th class="min-w-32 text-right">Debit</th><th class="min-w-32 text-right">Credit</th><th class="w-10"><span class="sr-only">Actions</span></th>
@@ -415,7 +429,12 @@ async function post(f: NonNullable<typeof form.value>) {
                 <tr v-for="(l, i) in form.lines" :key="l.row" class="*:border-b *:border-border *:p-1.5 *:align-top">
                   <td class="pt-3.5! pl-4! text-muted-foreground">{{ i + 1 }}</td>
                   <td>
-                    <AccountInput :model-value="l.accountId" :accounts="choices" list="accounts" :aria-label="`Account of line ${i + 1}`" @update:model-value="setAccount(l, $event)" />
+                    <select class="input mt-0" :value="l.type" :aria-label="`Type of line ${i + 1}`" @change="setType(l, ($event.target as HTMLSelectElement).value)">
+                      <option v-for="t in types" :key="t.code" :value="t.code">{{ t.name }}</option>
+                    </select>
+                  </td>
+                  <td>
+                    <AccountInput :key="l.type" :model-value="l.accountId" :accounts="choices[l.type] ?? []" :list="`accounts-${l.type}`" :aria-label="`Account of line ${i + 1}`" @update:model-value="setAccount(l, $event)" />
                   </td>
                   <td><input v-model="l.note" class="input mt-0" maxlength="200" :aria-label="`Note of line ${i + 1}`" /></td>
                   <td v-for="d in columns" :key="d.id">

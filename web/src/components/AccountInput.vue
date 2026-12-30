@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import type { Account } from '../api'
+import type { Choice } from '../subAccounts'
 
 defineOptions({ inheritAttrs: false })
-/** Finds an account by typing part of its code or name. The list with this id belongs to the page. */
-const props = defineProps<{ accounts: Account[]; list: string }>()
+/** Finds an account, or a customer and so on, by typing part of its code or name. The list with this id belongs to the page. */
+const props = defineProps<{ accounts: Choice[]; list: string }>()
 const chosen = defineModel<number>({ required: true })
 
-const nameOf = (a: Account) => `${a.code} ${a.name}`
+const nameOf = (a: Choice) => `${a.code} ${a.name}`
 const text = ref('')
 const unknown = ref(false)
 watch(

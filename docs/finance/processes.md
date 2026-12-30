@@ -292,7 +292,7 @@ tax_entries (tenant_id, company_id, id, gl_batch_id, tax_code, kind,
   tax_date, base, amount, not_recoverable, application_id)
 tax_returns (tenant_id, company_id, id, period_start, period_end, version)
 tax_return_lines (tenant_id, return_id, tax_entry_id)   -- entry used once
-withholding_entries (tenant_id, company_id, id, party_id, code, base, amount,
+withholding_entries (tenant_id, company_id, id, sub_account_id, code, base, amount,
   direction, certificate_no, application_id)
 
 period_runs (tenant_id, company_id, id, kind, period_id, reverses_run_id)

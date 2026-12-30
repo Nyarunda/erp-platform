@@ -300,6 +300,7 @@ type GlEntry struct {
 	AccountAmount  pgtype.Numeric
 	IsAutomatic    bool
 	AccountIsGroup bool
+	SubAccountID   *int32
 }
 
 type JournalBatch struct {
@@ -360,6 +361,16 @@ type Period struct {
 	Status    string
 }
 
+type PostingGroup struct {
+	TenantID    int32
+	CompanyID   int32
+	GroupID     int32
+	SubType     string
+	Name        string
+	AccountID   int32
+	AccountType string
+}
+
 type Role struct {
 	TenantID        int32
 	RoleID          int32
@@ -388,6 +399,17 @@ type Session struct {
 	UserID     int32
 	CreatedAt  pgtype.Timestamptz
 	LastUsedAt pgtype.Timestamptz
+}
+
+type SubAccount struct {
+	TenantID     int32
+	CompanyID    int32
+	SubAccountID int32
+	SubType      string
+	GroupID      int32
+	Code         string
+	Name         string
+	IsActive     bool
 }
 
 type Substitute struct {
