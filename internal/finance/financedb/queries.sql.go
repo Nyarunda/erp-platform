@@ -7,6 +7,9 @@ package financedb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 )
 
 const addAccount = `-- name: AddAccount :execrows
@@ -90,7 +93,7 @@ func (q *Queries) AddDimension(ctx context.Context, arg AddDimensionParams) (int
 
 const addDimensionCompanies = `-- name: AddDimensionCompanies :exec
 INSERT INTO dimension_companies (tenant_id, dimension_id, company_id)
-SELECT DISTINCT current_tenant_id(), $1::int, unnest($2::int[])
+SELECT DISTINCT current_tenant_id(), $1::int, unnest($2::int[]) ON CONFLICT DO NOTHING
 `
 
 type AddDimensionCompaniesParams struct {
@@ -101,6 +104,95 @@ type AddDimensionCompaniesParams struct {
 func (q *Queries) AddDimensionCompanies(ctx context.Context, arg AddDimensionCompaniesParams) error {
 	_, err := q.db.Exec(ctx, addDimensionCompanies, arg.DimensionID, arg.CompanyIds)
 	return err
+}
+
+const addDimensionRule = `-- name: AddDimensionRule :exec
+INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5)
+`
+
+type AddDimensionRuleParams struct {
+	CompanyID   int32
+	AccountID   *int32
+	DimensionID int32
+	Rule        string
+	ValueID     *int32
+}
+
+func (q *Queries) AddDimensionRule(ctx context.Context, arg AddDimensionRuleParams) error {
+	_, err := q.db.Exec(ctx, addDimensionRule,
+		arg.CompanyID,
+		arg.AccountID,
+		arg.DimensionID,
+		arg.Rule,
+		arg.ValueID,
+	)
+	return err
+}
+
+const addDraft = `-- name: AddDraft :one
+INSERT INTO journal_drafts (tenant_id, company_id, journal_batch_id, content, created_by, saved_by)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $4) RETURNING draft_id, version
+`
+
+type AddDraftParams struct {
+	CompanyID      int32
+	JournalBatchID *int32
+	Content        []byte
+	UserID         int32
+}
+
+type AddDraftRow struct {
+	DraftID int32
+	Version int32
+}
+
+func (q *Queries) AddDraft(ctx context.Context, arg AddDraftParams) (AddDraftRow, error) {
+	row := q.db.QueryRow(ctx, addDraft,
+		arg.CompanyID,
+		arg.JournalBatchID,
+		arg.Content,
+		arg.UserID,
+	)
+	var i AddDraftRow
+	err := row.Scan(&i.DraftID, &i.Version)
+	return i, err
+}
+
+const addJournalBatch = `-- name: AddJournalBatch :one
+INSERT INTO journal_batches (tenant_id, company_id, name, created_by)
+VALUES (current_tenant_id(), $1, $2, $3) RETURNING journal_batch_id
+`
+
+type AddJournalBatchParams struct {
+	CompanyID int32
+	Name      string
+	UserID    int32
+}
+
+func (q *Queries) AddJournalBatch(ctx context.Context, arg AddJournalBatchParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addJournalBatch, arg.CompanyID, arg.Name, arg.UserID)
+	var journal_batch_id int32
+	err := row.Scan(&journal_batch_id)
+	return journal_batch_id, err
+}
+
+const addJournalTemplate = `-- name: AddJournalTemplate :one
+INSERT INTO journal_templates (tenant_id, company_id, name, content)
+VALUES (current_tenant_id(), $1, $2, $3) RETURNING template_id
+`
+
+type AddJournalTemplateParams struct {
+	CompanyID int32
+	Name      string
+	Content   []byte
+}
+
+func (q *Queries) AddJournalTemplate(ctx context.Context, arg AddJournalTemplateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addJournalTemplate, arg.CompanyID, arg.Name, arg.Content)
+	var template_id int32
+	err := row.Scan(&template_id)
+	return template_id, err
 }
 
 const addValue = `-- name: AddValue :exec
@@ -144,6 +236,22 @@ func (q *Queries) AddYear(ctx context.Context, arg AddYearParams) error {
 	return err
 }
 
+const countDraftsInBatch = `-- name: CountDraftsInBatch :one
+SELECT count(*) FROM journal_drafts WHERE company_id = $1 AND journal_batch_id = $2
+`
+
+type CountDraftsInBatchParams struct {
+	CompanyID      int32
+	JournalBatchID *int32
+}
+
+func (q *Queries) CountDraftsInBatch(ctx context.Context, arg CountDraftsInBatchParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countDraftsInBatch, arg.CompanyID, arg.JournalBatchID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAccount = `-- name: DeleteAccount :one
 DELETE FROM accounts WHERE company_id = $1 AND account_id = $2 RETURNING code, name
 `
@@ -163,6 +271,15 @@ func (q *Queries) DeleteAccount(ctx context.Context, arg DeleteAccountParams) (D
 	var i DeleteAccountRow
 	err := row.Scan(&i.Code, &i.Name)
 	return i, err
+}
+
+const deleteBalancing = `-- name: DeleteBalancing :exec
+DELETE FROM balancing_dimensions WHERE company_id = $1
+`
+
+func (q *Queries) DeleteBalancing(ctx context.Context, companyID int32) error {
+	_, err := q.db.Exec(ctx, deleteBalancing, companyID)
+	return err
 }
 
 const deleteCategory = `-- name: DeleteCategory :one
@@ -198,12 +315,107 @@ func (q *Queries) DeleteDimension(ctx context.Context, dimensionID int32) (Delet
 }
 
 const deleteDimensionCompanies = `-- name: DeleteDimensionCompanies :exec
-DELETE FROM dimension_companies WHERE dimension_id = $1
+DELETE FROM dimension_companies WHERE dimension_id = $1 AND company_id <> ALL ($2::int[])
 `
 
-func (q *Queries) DeleteDimensionCompanies(ctx context.Context, dimensionID int32) error {
-	_, err := q.db.Exec(ctx, deleteDimensionCompanies, dimensionID)
+type DeleteDimensionCompaniesParams struct {
+	DimensionID int32
+	Keep        []int32
+}
+
+func (q *Queries) DeleteDimensionCompanies(ctx context.Context, arg DeleteDimensionCompaniesParams) error {
+	_, err := q.db.Exec(ctx, deleteDimensionCompanies, arg.DimensionID, arg.Keep)
 	return err
+}
+
+const deleteDimensionRule = `-- name: DeleteDimensionRule :one
+DELETE FROM dimension_rules WHERE company_id = $1 AND rule_id = $2 RETURNING account_id, dimension_id
+`
+
+type DeleteDimensionRuleParams struct {
+	CompanyID int32
+	RuleID    int32
+}
+
+type DeleteDimensionRuleRow struct {
+	AccountID   *int32
+	DimensionID int32
+}
+
+func (q *Queries) DeleteDimensionRule(ctx context.Context, arg DeleteDimensionRuleParams) (DeleteDimensionRuleRow, error) {
+	row := q.db.QueryRow(ctx, deleteDimensionRule, arg.CompanyID, arg.RuleID)
+	var i DeleteDimensionRuleRow
+	err := row.Scan(&i.AccountID, &i.DimensionID)
+	return i, err
+}
+
+const deleteDraft = `-- name: DeleteDraft :execrows
+DELETE FROM journal_drafts
+WHERE company_id = $1 AND draft_id = $2 AND ($3::boolean OR created_by = $4)
+  AND ($5::int IS NULL OR version = $5)
+`
+
+type DeleteDraftParams struct {
+	CompanyID  int32
+	DraftID    int32
+	Everything bool
+	UserID     int32
+	Version    *int32
+}
+
+func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDraft,
+		arg.CompanyID,
+		arg.DraftID,
+		arg.Everything,
+		arg.UserID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteJournalBatch = `-- name: DeleteJournalBatch :one
+DELETE FROM journal_batches WHERE company_id = $1 AND journal_batch_id = $2 RETURNING name
+`
+
+type DeleteJournalBatchParams struct {
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+func (q *Queries) DeleteJournalBatch(ctx context.Context, arg DeleteJournalBatchParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteJournalBatch, arg.CompanyID, arg.JournalBatchID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const deleteJournalLimit = `-- name: DeleteJournalLimit :exec
+DELETE FROM journal_limits WHERE company_id = $1
+`
+
+func (q *Queries) DeleteJournalLimit(ctx context.Context, companyID int32) error {
+	_, err := q.db.Exec(ctx, deleteJournalLimit, companyID)
+	return err
+}
+
+const deleteJournalTemplate = `-- name: DeleteJournalTemplate :one
+DELETE FROM journal_templates WHERE company_id = $1 AND template_id = $2 RETURNING name
+`
+
+type DeleteJournalTemplateParams struct {
+	CompanyID  int32
+	TemplateID int32
+}
+
+func (q *Queries) DeleteJournalTemplate(ctx context.Context, arg DeleteJournalTemplateParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteJournalTemplate, arg.CompanyID, arg.TemplateID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const deleteValue = `-- name: DeleteValue :one
@@ -222,6 +434,62 @@ func (q *Queries) DeleteValue(ctx context.Context, valueID int32) (DeleteValueRo
 	return i, err
 }
 
+const findOwnPosting = `-- name: FindOwnPosting :one
+SELECT batch_id, source_id FROM gl_batches WHERE company_id = $1 AND idempotency_key = $2 AND posted_by = $3::int
+`
+
+type FindOwnPostingParams struct {
+	CompanyID int32
+	Key       string
+	UserID    int32
+}
+
+type FindOwnPostingRow struct {
+	BatchID  int64
+	SourceID string
+}
+
+// What an earlier request of this user with this key has posted.
+func (q *Queries) FindOwnPosting(ctx context.Context, arg FindOwnPostingParams) (FindOwnPostingRow, error) {
+	row := q.db.QueryRow(ctx, findOwnPosting, arg.CompanyID, arg.Key, arg.UserID)
+	var i FindOwnPostingRow
+	err := row.Scan(&i.BatchID, &i.SourceID)
+	return i, err
+}
+
+const findPeriod = `-- name: FindPeriod :one
+SELECT status FROM periods
+WHERE company_id = $1 AND to_date($2::text, 'YYYY-MM-DD') BETWEEN periods.starts AND periods.ends
+`
+
+type FindPeriodParams struct {
+	CompanyID int32
+	Day       string
+}
+
+func (q *Queries) FindPeriod(ctx context.Context, arg FindPeriodParams) (string, error) {
+	row := q.db.QueryRow(ctx, findPeriod, arg.CompanyID, arg.Day)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const getBalancing = `-- name: GetBalancing :one
+SELECT dimension_id, clearing_account_id FROM balancing_dimensions WHERE company_id = $1
+`
+
+type GetBalancingRow struct {
+	DimensionID       int32
+	ClearingAccountID int32
+}
+
+func (q *Queries) GetBalancing(ctx context.Context, companyID int32) (GetBalancingRow, error) {
+	row := q.db.QueryRow(ctx, getBalancing, companyID)
+	var i GetBalancingRow
+	err := row.Scan(&i.DimensionID, &i.ClearingAccountID)
+	return i, err
+}
+
 const getCompanyCode = `-- name: GetCompanyCode :one
 SELECT code FROM companies WHERE company_id = $1
 `
@@ -231,6 +499,72 @@ func (q *Queries) GetCompanyCode(ctx context.Context, companyID int32) (string, 
 	var code string
 	err := row.Scan(&code)
 	return code, err
+}
+
+const getJournalLimit = `-- name: GetJournalLimit :one
+SELECT amount FROM journal_limits WHERE company_id = $1
+`
+
+func (q *Queries) GetJournalLimit(ctx context.Context, companyID int32) (decimal.Decimal, error) {
+	row := q.db.QueryRow(ctx, getJournalLimit, companyID)
+	var amount decimal.Decimal
+	err := row.Scan(&amount)
+	return amount, err
+}
+
+const getJournalNumber = `-- name: GetJournalNumber :one
+SELECT source_id FROM gl_batches WHERE company_id = $1 AND batch_id = $2
+`
+
+type GetJournalNumberParams struct {
+	CompanyID int32
+	BatchID   int64
+}
+
+func (q *Queries) GetJournalNumber(ctx context.Context, arg GetJournalNumberParams) (string, error) {
+	row := q.db.QueryRow(ctx, getJournalNumber, arg.CompanyID, arg.BatchID)
+	var source_id string
+	err := row.Scan(&source_id)
+	return source_id, err
+}
+
+const hasPostings = `-- name: HasPostings :one
+SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = $1)::boolean
+`
+
+func (q *Queries) HasPostings(ctx context.Context, companyID int32) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPostings, companyID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isPostedNow = `-- name: IsPostedNow :one
+SELECT (posted_xid = pg_current_xact_id())::boolean FROM gl_batches WHERE company_id = $1 AND batch_id = $2
+`
+
+type IsPostedNowParams struct {
+	CompanyID int32
+	BatchID   int64
+}
+
+// Whether this transaction has made the batch, and not an earlier request.
+func (q *Queries) IsPostedNow(ctx context.Context, arg IsPostedNowParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isPostedNow, arg.CompanyID, arg.BatchID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const limitPosting = `-- name: LimitPosting :exec
+SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '20s', true),
+  set_config('idle_in_transaction_session_timeout', '20s', true)
+`
+
+// A posting that hangs would hold up the closing of its period.
+func (q *Queries) LimitPosting(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, limitPosting)
+	return err
 }
 
 const listAccounts = `-- name: ListAccounts :many
@@ -350,6 +684,44 @@ func (q *Queries) ListCompanyCodes(ctx context.Context, companyIds []int32) ([]s
 	return items, nil
 }
 
+const listDimensionRules = `-- name: ListDimensionRules :many
+SELECT rule_id, account_id, dimension_id, rule, value_id FROM dimension_rules WHERE company_id = $1 ORDER BY rule_id
+`
+
+type ListDimensionRulesRow struct {
+	RuleID      int32
+	AccountID   *int32
+	DimensionID int32
+	Rule        string
+	ValueID     *int32
+}
+
+func (q *Queries) ListDimensionRules(ctx context.Context, companyID int32) ([]ListDimensionRulesRow, error) {
+	rows, err := q.db.Query(ctx, listDimensionRules, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDimensionRulesRow
+	for rows.Next() {
+		var i ListDimensionRulesRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.AccountID,
+			&i.DimensionID,
+			&i.Rule,
+			&i.ValueID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDimensions = `-- name: ListDimensions :many
 SELECT d.dimension_id, d.code, d.name,
   ARRAY(SELECT c.company_id FROM dimension_companies c
@@ -379,6 +751,304 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 			&i.Name,
 			&i.CompanyIds,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDrafts = `-- name: ListDrafts :many
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
+FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
+WHERE d.company_id = $1 AND ($2::boolean OR d.created_by = $3)
+  AND ($4::int IS NULL OR d.draft_id = $4)
+ORDER BY d.draft_id DESC
+`
+
+type ListDraftsParams struct {
+	CompanyID  int32
+	Everything bool
+	UserID     int32
+	Only       *int32
+}
+
+type ListDraftsRow struct {
+	DraftID        int32
+	Version        int32
+	JournalBatchID *int32
+	Content        []byte
+	SavedAt        pgtype.Timestamptz
+	SavedBy        string
+}
+
+func (q *Queries) ListDrafts(ctx context.Context, arg ListDraftsParams) ([]ListDraftsRow, error) {
+	rows, err := q.db.Query(ctx, listDrafts,
+		arg.CompanyID,
+		arg.Everything,
+		arg.UserID,
+		arg.Only,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDraftsRow
+	for rows.Next() {
+		var i ListDraftsRow
+		if err := rows.Scan(
+			&i.DraftID,
+			&i.Version,
+			&i.JournalBatchID,
+			&i.Content,
+			&i.SavedAt,
+			&i.SavedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEntries = `-- name: ListEntries :many
+SELECT e.line_no, e.account_id, a.code, a.name, e.note, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic,
+  ARRAY(SELECT s.value_id FROM dimension_set_entries s
+        WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id ORDER BY s.dimension_id)::int[] AS value_ids
+FROM gl_entries e JOIN accounts a USING (tenant_id, company_id, account_id)
+WHERE e.company_id = $1 AND e.batch_id = $2 ORDER BY e.line_no
+`
+
+type ListEntriesParams struct {
+	CompanyID int32
+	BatchID   int64
+}
+
+type ListEntriesRow struct {
+	LineNo        int32
+	AccountID     int32
+	Code          string
+	Name          string
+	Note          string
+	Debit         decimal.Decimal
+	Credit        decimal.Decimal
+	TxnCurrency   string
+	TxnAmount     decimal.Decimal
+	AccountAmount decimal.Decimal
+	IsAutomatic   bool
+	ValueIds      []int32
+}
+
+func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]ListEntriesRow, error) {
+	rows, err := q.db.Query(ctx, listEntries, arg.CompanyID, arg.BatchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEntriesRow
+	for rows.Next() {
+		var i ListEntriesRow
+		if err := rows.Scan(
+			&i.LineNo,
+			&i.AccountID,
+			&i.Code,
+			&i.Name,
+			&i.Note,
+			&i.Debit,
+			&i.Credit,
+			&i.TxnCurrency,
+			&i.TxnAmount,
+			&i.AccountAmount,
+			&i.IsAutomatic,
+			&i.ValueIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournalBatches = `-- name: ListJournalBatches :many
+SELECT journal_batch_id, name FROM journal_batches WHERE company_id = $1 ORDER BY lower(name)
+`
+
+type ListJournalBatchesRow struct {
+	JournalBatchID int32
+	Name           string
+}
+
+func (q *Queries) ListJournalBatches(ctx context.Context, companyID int32) ([]ListJournalBatchesRow, error) {
+	rows, err := q.db.Query(ctx, listJournalBatches, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalBatchesRow
+	for rows.Next() {
+		var i ListJournalBatchesRow
+		if err := rows.Scan(&i.JournalBatchID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournalTemplates = `-- name: ListJournalTemplates :many
+SELECT template_id, name, content FROM journal_templates WHERE company_id = $1 ORDER BY lower(name)
+`
+
+type ListJournalTemplatesRow struct {
+	TemplateID int32
+	Name       string
+	Content    []byte
+}
+
+func (q *Queries) ListJournalTemplates(ctx context.Context, companyID int32) ([]ListJournalTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listJournalTemplates, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalTemplatesRow
+	for rows.Next() {
+		var i ListJournalTemplatesRow
+		if err := rows.Scan(&i.TemplateID, &i.Name, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournals = `-- name: ListJournals :many
+SELECT b.batch_id, b.source_id, to_char(b.posting_date, 'YYYY-MM-DD') AS day, b.batch_class, b.reference, b.description,
+  b.posted_at, u.name AS posted_by, old.batch_id AS reverses_id, old.source_id AS reverses_number,
+  new.batch_id AS reversed_by_id, new.source_id AS reversed_by_number, lines.total::numeric AS total, lines.every_line::boolean AS every_line
+FROM gl_batches b
+CROSS JOIN LATERAL (
+  SELECT coalesce(sum(e.debit) FILTER (WHERE r.within_reach AND NOT e.is_automatic), 0) AS total, bool_and(r.within_reach) AS every_line, bool_or(r.within_reach) AS any_line
+  FROM gl_entries e CROSS JOIN LATERAL (SELECT $1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+    WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id AND s.value_id = ANY ($2::int[])) AS within_reach) r
+  WHERE e.tenant_id = b.tenant_id AND e.company_id = b.company_id AND e.batch_id = b.batch_id
+) lines
+LEFT JOIN users u ON u.tenant_id = b.tenant_id AND u.user_id = b.posted_by
+LEFT JOIN gl_batches old ON old.tenant_id = b.tenant_id AND old.company_id = b.company_id AND old.batch_id = b.reverses_batch_id
+LEFT JOIN gl_batches new ON new.tenant_id = b.tenant_id AND new.company_id = b.company_id AND new.reverses_batch_id = b.batch_id
+WHERE b.company_id = $3 AND b.source_type = 'journal' AND lines.any_line
+  AND ($4::bigint IS NULL OR b.batch_id = $4)
+  AND ($5::bigint IS NULL OR b.batch_id < $5)
+ORDER BY b.batch_id DESC LIMIT $6
+`
+
+type ListJournalsParams struct {
+	Everything bool
+	Reach      []int32
+	CompanyID  int32
+	Only       *int64
+	Before     *int64
+	MaxRows    int32
+}
+
+type ListJournalsRow struct {
+	BatchID          int64
+	SourceID         string
+	Day              string
+	BatchClass       string
+	Reference        string
+	Description      string
+	PostedAt         pgtype.Timestamptz
+	PostedBy         *string
+	ReversesID       *int64
+	ReversesNumber   *string
+	ReversedByID     *int64
+	ReversedByNumber *string
+	Total            decimal.Decimal
+	EveryLine        bool
+}
+
+// Shows a journal when at least one line is within the user's reach, and adds up only those lines.
+// Lines that were added automatically are left out of the total, so that it is what the user typed.
+func (q *Queries) ListJournals(ctx context.Context, arg ListJournalsParams) ([]ListJournalsRow, error) {
+	rows, err := q.db.Query(ctx, listJournals,
+		arg.Everything,
+		arg.Reach,
+		arg.CompanyID,
+		arg.Only,
+		arg.Before,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalsRow
+	for rows.Next() {
+		var i ListJournalsRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.SourceID,
+			&i.Day,
+			&i.BatchClass,
+			&i.Reference,
+			&i.Description,
+			&i.PostedAt,
+			&i.PostedBy,
+			&i.ReversesID,
+			&i.ReversesNumber,
+			&i.ReversedByID,
+			&i.ReversedByNumber,
+			&i.Total,
+			&i.EveryLine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLedgerDifferences = `-- name: ListLedgerDifferences :many
+SELECT c.code, d.what::text AS what, d.difference::numeric AS difference
+FROM ledger_differences() d JOIN companies c USING (company_id) ORDER BY c.code, d.what LIMIT 100
+`
+
+type ListLedgerDifferencesRow struct {
+	Code       string
+	What       string
+	Difference decimal.Decimal
+}
+
+// For the owner role only.
+func (q *Queries) ListLedgerDifferences(ctx context.Context) ([]ListLedgerDifferencesRow, error) {
+	rows, err := q.db.Query(ctx, listLedgerDifferences)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLedgerDifferencesRow
+	for rows.Next() {
+		var i ListLedgerDifferencesRow
+		if err := rows.Scan(&i.Code, &i.What, &i.Difference); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -472,6 +1142,43 @@ func (q *Queries) ListValues(ctx context.Context) ([]ListValuesRow, error) {
 	return items, nil
 }
 
+const listValuesByID = `-- name: ListValuesByID :many
+SELECT v.value_id, d.name AS dimension, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
+WHERE v.value_id = ANY ($1::int[]) ORDER BY d.code
+`
+
+type ListValuesByIDRow struct {
+	ValueID   int32
+	Dimension string
+	Code      string
+	Name      string
+}
+
+func (q *Queries) ListValuesByID(ctx context.Context, valueIds []int32) ([]ListValuesByIDRow, error) {
+	rows, err := q.db.Query(ctx, listValuesByID, valueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListValuesByIDRow
+	for rows.Next() {
+		var i ListValuesByIDRow
+		if err := rows.Scan(
+			&i.ValueID,
+			&i.Dimension,
+			&i.Code,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listYears = `-- name: ListYears :many
 SELECT year_id, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends
 FROM fiscal_years WHERE company_id = $1 ORDER BY fiscal_years.starts
@@ -503,6 +1210,54 @@ func (q *Queries) ListYears(ctx context.Context, companyID int32) ([]ListYearsRo
 	return items, nil
 }
 
+const lockJournalBatch = `-- name: LockJournalBatch :one
+SELECT journal_batch_id FROM journal_batches WHERE company_id = $1 AND journal_batch_id = $2 FOR UPDATE
+`
+
+type LockJournalBatchParams struct {
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+// Keeps the batch as it is until this change is saved, so that the count of its drafts is right.
+func (q *Queries) LockJournalBatch(ctx context.Context, arg LockJournalBatchParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lockJournalBatch, arg.CompanyID, arg.JournalBatchID)
+	var journal_batch_id int32
+	err := row.Scan(&journal_batch_id)
+	return journal_batch_id, err
+}
+
+const postJournal = `-- name: PostJournal :one
+SELECT post_batch($1, $2, $3, to_date($4::text, 'YYYY-MM-DD'), $5, 'journal', NULL, $6, $7, $8)::bigint
+`
+
+type PostJournalParams struct {
+	CompanyID   int32
+	UserID      int32
+	Key         string
+	Day         string
+	Class       string
+	Reference   string
+	Description string
+	Lines       []byte
+}
+
+func (q *Queries) PostJournal(ctx context.Context, arg PostJournalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postJournal,
+		arg.CompanyID,
+		arg.UserID,
+		arg.Key,
+		arg.Day,
+		arg.Class,
+		arg.Reference,
+		arg.Description,
+		arg.Lines,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const removeYear = `-- name: RemoveYear :exec
 SELECT remove_fiscal_year($1, $2)
 `
@@ -514,6 +1269,67 @@ type RemoveYearParams struct {
 
 func (q *Queries) RemoveYear(ctx context.Context, arg RemoveYearParams) error {
 	_, err := q.db.Exec(ctx, removeYear, arg.CompanyID, arg.YearID)
+	return err
+}
+
+const reverseJournal = `-- name: ReverseJournal :one
+SELECT reverse_batch($1, $2, $3, $4, to_date($5::text, 'YYYY-MM-DD'), $6, NULL, $7)::bigint
+`
+
+type ReverseJournalParams struct {
+	CompanyID   int32
+	UserID      int32
+	Key         string
+	BatchID     int64
+	Day         string
+	Class       string
+	Description string
+}
+
+func (q *Queries) ReverseJournal(ctx context.Context, arg ReverseJournalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, reverseJournal,
+		arg.CompanyID,
+		arg.UserID,
+		arg.Key,
+		arg.BatchID,
+		arg.Day,
+		arg.Class,
+		arg.Description,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const setBalancing = `-- name: SetBalancing :exec
+INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
+VALUES (current_tenant_id(), $1, $2, $3)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET dimension_id = excluded.dimension_id, clearing_account_id = excluded.clearing_account_id
+`
+
+type SetBalancingParams struct {
+	CompanyID         int32
+	DimensionID       int32
+	ClearingAccountID int32
+}
+
+func (q *Queries) SetBalancing(ctx context.Context, arg SetBalancingParams) error {
+	_, err := q.db.Exec(ctx, setBalancing, arg.CompanyID, arg.DimensionID, arg.ClearingAccountID)
+	return err
+}
+
+const setJournalLimit = `-- name: SetJournalLimit :exec
+INSERT INTO journal_limits (tenant_id, company_id, amount) VALUES (current_tenant_id(), $1, $2)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET amount = excluded.amount
+`
+
+type SetJournalLimitParams struct {
+	CompanyID int32
+	Amount    decimal.Decimal
+}
+
+func (q *Queries) SetJournalLimit(ctx context.Context, arg SetJournalLimitParams) error {
+	_, err := q.db.Exec(ctx, setJournalLimit, arg.CompanyID, arg.Amount)
 	return err
 }
 
@@ -622,6 +1438,108 @@ type UpdateDimensionParams struct {
 
 func (q *Queries) UpdateDimension(ctx context.Context, arg UpdateDimensionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateDimension, arg.Code, arg.Name, arg.DimensionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateDimensionRule = `-- name: UpdateDimensionRule :execrows
+UPDATE dimension_rules SET account_id = $1, dimension_id = $2, rule = $3, value_id = $4
+WHERE company_id = $5 AND rule_id = $6
+`
+
+type UpdateDimensionRuleParams struct {
+	AccountID   *int32
+	DimensionID int32
+	Rule        string
+	ValueID     *int32
+	CompanyID   int32
+	RuleID      int32
+}
+
+func (q *Queries) UpdateDimensionRule(ctx context.Context, arg UpdateDimensionRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDimensionRule,
+		arg.AccountID,
+		arg.DimensionID,
+		arg.Rule,
+		arg.ValueID,
+		arg.CompanyID,
+		arg.RuleID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateDraft = `-- name: UpdateDraft :execrows
+UPDATE journal_drafts SET journal_batch_id = $1, content = $2, saved_by = $3, saved_at = now(), version = version + 1
+WHERE company_id = $4 AND draft_id = $5 AND version = $6 AND ($7::boolean OR created_by = $3)
+`
+
+type UpdateDraftParams struct {
+	JournalBatchID *int32
+	Content        []byte
+	UserID         int32
+	CompanyID      int32
+	DraftID        int32
+	Version        int32
+	Everything     bool
+}
+
+func (q *Queries) UpdateDraft(ctx context.Context, arg UpdateDraftParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDraft,
+		arg.JournalBatchID,
+		arg.Content,
+		arg.UserID,
+		arg.CompanyID,
+		arg.DraftID,
+		arg.Version,
+		arg.Everything,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateJournalBatch = `-- name: UpdateJournalBatch :execrows
+UPDATE journal_batches SET name = $1 WHERE company_id = $2 AND journal_batch_id = $3
+`
+
+type UpdateJournalBatchParams struct {
+	Name           string
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+func (q *Queries) UpdateJournalBatch(ctx context.Context, arg UpdateJournalBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateJournalBatch, arg.Name, arg.CompanyID, arg.JournalBatchID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateJournalTemplate = `-- name: UpdateJournalTemplate :execrows
+UPDATE journal_templates SET name = $1, content = $2 WHERE company_id = $3 AND template_id = $4
+`
+
+type UpdateJournalTemplateParams struct {
+	Name       string
+	Content    []byte
+	CompanyID  int32
+	TemplateID int32
+}
+
+func (q *Queries) UpdateJournalTemplate(ctx context.Context, arg UpdateJournalTemplateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateJournalTemplate,
+		arg.Name,
+		arg.Content,
+		arg.CompanyID,
+		arg.TemplateID,
+	)
 	if err != nil {
 		return 0, err
 	}

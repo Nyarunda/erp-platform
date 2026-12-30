@@ -25,6 +25,7 @@ const usage = `Usage:
   erp serve            start the server
   erp new-key          make a value for ERP_SECRET_KEY
   erp list-tenants     show each organisation and its database
+  erp check-ledger     compare the balances of every organisation with its ledger entries
   erp create-tenant    add an organisation with its own database, and print a link for its administrator
   erp reset-sign-in    print a new link for a user, when no administrator can
 
@@ -57,6 +58,8 @@ func run(ctx context.Context, args []string) error {
 	switch command {
 	case "list-tenants":
 		return listTenants(ctx)
+	case "check-ledger":
+		return checkLedger(ctx)
 	case "new-key":
 		return newKey()
 	case "migrate":

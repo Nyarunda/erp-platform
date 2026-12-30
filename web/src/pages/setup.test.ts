@@ -106,7 +106,7 @@ test('a limited user sees the pages without the buttons', async () => {
   answers['GET categories'] = { body: categories }
   answers['GET companies/5/accounts'] = { body: accounts }
   const page = await open('/dimensions')
-  expect(page.findAll('nav a').map((a) => a.text())).toEqual(['Home', 'Accounts', 'Categories', 'Dimensions'])
+  expect(page.findAll('nav a').map((a) => a.text())).toEqual(['Home', 'Accounts', 'Categories', 'Dimensions', 'Finance setup'])
   for (const name of ['Dimensions', 'Categories', 'Accounts']) {
     await page.findAll('nav a').find((a) => a.text() === name)!.trigger('click')
     await flushPromises()

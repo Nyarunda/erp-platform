@@ -168,6 +168,18 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"GET /api/companies/1/years": false, "POST /api/companies/1/years": false, "DELETE /api/companies/1/years/1": false,
 	"PUT /api/companies/1/periods/1": false, "POST /api/companies/1/periods/1/reopen": false,
 
+	"GET /api/companies/1/posting-rules": false, "PUT /api/companies/1/posting-rules": false, "POST /api/companies/1/dimension-rules": false,
+	"PUT /api/companies/1/dimension-rules/1": false, "DELETE /api/companies/1/dimension-rules/1": false,
+	"GET /api/companies/1/journals": false, "GET /api/companies/1/journals/1": false,
+	"POST /api/companies/1/journals": false, "POST /api/companies/1/journals/1/reverse": false,
+	"GET /api/companies/1/journal-drafts": false, "POST /api/companies/1/journal-drafts": false,
+	"PUT /api/companies/1/journal-drafts/1": false, "DELETE /api/companies/1/journal-drafts/1": false,
+	"POST /api/companies/1/journal-drafts/1/post": false,
+	"GET /api/companies/1/journal-batches":        false, "POST /api/companies/1/journal-batches": false,
+	"PUT /api/companies/1/journal-batches/1": false, "DELETE /api/companies/1/journal-batches/1": false,
+	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
+	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
+
 	"GET /api/approval-setup": false, "POST /api/approval-flows": false, "PUT /api/approval-flows/1": false, "DELETE /api/approval-flows/1": false,
 	"PUT /api/approval-order": false, "PUT /api/approval-managers": false, "POST /api/approvals/1/approvers": false,
 }
@@ -185,7 +197,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go", "approvals.go"} {
+	for _, name := range []string{"access.go", "finance.go", "journals.go", "approvals.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -194,7 +206,7 @@ func TestEveryAddressIsListed(t *testing.T) {
 	}
 	found := regexp.MustCompile(`mux\.HandleFunc\("([^"]+)"`).FindAllSubmatch(source, -1)
 	for _, match := range found {
-		address := strings.NewReplacer("{id}", "1", "{company}", "1").Replace(string(match[1]))
+		address := strings.NewReplacer("{id}", "1", "{company}", "1", "{batch}", "1").Replace(string(match[1]))
 		if _, ok := protected[address]; !ok && !slices.Contains(open, address) && !slices.Contains(personal, address) {
 			t.Errorf("%s is not in the list, so nothing tests who may use it", address)
 		}
@@ -269,7 +281,7 @@ func TestAddressLimit(t *testing.T) {
 
 func TestAddressLimitCounts(t *testing.T) {
 	now := time.Now()
-	l := newAddressLimit()
+	l := newLimit(maxWrong, wrongPeriod)
 	l.now = func() time.Time { return now }
 	for range 3 * maxWrong { // right details never use up the limit
 		if !l.start("a") {

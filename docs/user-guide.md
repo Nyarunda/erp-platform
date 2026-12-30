@@ -14,6 +14,7 @@ You need your organisation code, your email, your password and the 6-digit code 
 - The **menu** is at the side and shows the pages you may open. The button at the left of the top bar puts it away or brings it back. On a phone, that button opens the menu.
 - The button at the right of the top bar changes the **colours**: automatic, light or dark. Automatic follows your computer or phone.
 - **Sign out** is the button next to your name, at the bottom of the menu.
+- When something is saved, a short message appears at the bottom right. It goes away by itself. Long work shows a window with a count and a percentage.
 
 ## Companies
 
@@ -35,7 +36,7 @@ Each company has its own accounts. Add at least one category first.
 3. Select **Group** for a heading that only holds other accounts. For any other account, choose the **Type**, such as bank or receivable.
 4. Choose the group it belongs to under **Inside**, then press **Save**.
 
-To move an account, press **Change** and choose another group. To stop using one, clear **Can be used**. **Remove** works only while nothing uses the account. A **control account**, such as receivables, will be posted to by its own module only.
+To move an account, press **Change** and choose another group. To stop using one, clear **Can be used**. **Remove** works only while nothing uses the account. A **control account**, such as receivables, will be posted to by its own module only. Once something is posted to an account, its category, type and currency stay as they are.
 
 ## Dimensions
 
@@ -65,9 +66,60 @@ To change a closed month, press **Reopen** next to the latest closed one and giv
 
 If you chose the wrong first month, press **Remove year** and add it again. This works only for the last year, while none of its months is closed.
 
+## Finance setup
+
+Open **Finance setup** and choose the company. Everything that steers its postings is here, with links to the other setup pages. A change counts from the next posting, and is recorded.
+
+- **Balancing dimension** makes every value of a dimension, such as every branch, balance by itself. Choose a **Clearing account** for it. Every line then needs a branch. When a journal crosses branches, the system adds the clearing lines. Once something is posted, a change needs a reason, and earlier journals keep their lines.
+- **Largest journal** stops typing mistakes, such as a nil too many.
+- **Add rule** says what lines need for a dimension. Choose one account, a group, or all accounts. The nearest rule counts.
+
+| Rule | A line |
+| --- | --- |
+| Required | Must have a value |
+| Default | Gets this value when it has none |
+| Within | Must have this value, or one inside it |
+| Blocked | Must not have a value |
+| Optional | Has no rule here, also when a group above has one |
+
+## Journals
+
+A journal records what no other page does, such as a correction.
+
+1. Open **Journals**, choose the company and press **New journal**.
+2. Choose the date and type what it is for.
+3. On each line, type part of the account's code or name and choose it. Type a debit or a credit. For an account in another currency, also type the amount in that currency.
+4. Look at **Before you post**. It says what is still missing, and whether clearing lines will be added.
+5. Press **Post journal**. The journal gets its number, such as JV-00001.
+
+| To | Do this |
+| --- | --- |
+| Finish later, or let a colleague post it | **Save draft**. A draft has no number and is not in the books |
+| Correct a posted journal | Open it, press **Reverse** and give a reason. This posts the opposite, and the first journal stays as it is. Then post the right one |
+| Post something like it again | Open it and press **Copy** |
+
+### Templates
+
+A template is a journal to start from. On **New journal**, choose it under **Start from**, then check the date and amounts. To make one, fill in a journal and press **Save as template**. This needs the permission **Manage finance setup**. All templates of a company are listed on **Finance setup**.
+
+### Batches
+
+A batch holds the drafts that belong together, such as the rent of all shops.
+
+1. On **Journals**, press **New batch** and type a name.
+2. Press **Add journal** in the batch, fill it in and press **Save draft**. Repeat this for each journal.
+3. Press **Check**. It tries every journal and saves nothing.
+4. Press **Post all**. A window shows how far it is. You can press **Stop** at any time and go on later.
+
+Each journal is posted by itself, so colleagues can go on working. A journal with a problem stays in the batch, and the window says why. The empty batch can be used again.
+
+### Good to know
+
+A journal can be reversed once. In a month that is **Adjusting**, you need the permission **Post adjustments**. If your role is limited to a branch, you can post only lines of that branch and see only those lines. You can post 30 single journals in a minute.
+
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 
@@ -86,4 +138,4 @@ You cannot change your own access, or give more access than you have. Keep at le
 
 ## Activity
 
-**Activity** shows sign-ins and changes to users, roles, companies, accounts, categories, dimensions, fiscal years and periods. Nobody can change these records.
+**Activity** shows sign-ins, posted and reversed journals, and changes to users, roles, companies, accounts, categories, dimensions, finance setup, fiscal years and periods. Nobody can change these records.

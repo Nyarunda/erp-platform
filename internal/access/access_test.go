@@ -239,7 +239,15 @@ func (p *person) fillFinance(value int32) {
 		INSERT INTO account_categories (tenant_id, code, name, kind) SELECT tenant_id, 'CASH', 'Cash', 'asset' FROM tenants;
 		INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
 		  SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id);
-		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id)`+fillApprovals)
+		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id);
+		INSERT INTO dimension_rules (tenant_id, company_id, dimension_id, rule) SELECT tenant_id, company_id, dimension_id, 'optional' FROM dimension_companies;
+		INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
+		  SELECT tenant_id, company_id, dimension_id, account_id FROM dimensions d JOIN accounts a USING (tenant_id) WHERE d.code = 'BRANCH';
+		INSERT INTO journal_limits SELECT tenant_id, company_id, 1000 FROM companies;
+		INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
+		  SELECT tenant_id, company_id, '{}', user_id, user_id FROM companies JOIN users USING (tenant_id);
+		INSERT INTO journal_batches (tenant_id, company_id, name, created_by) SELECT tenant_id, company_id, 'Batch', min(user_id) FROM companies JOIN users USING (tenant_id) GROUP BY 1, 2;
+		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies`+fillApprovals)
 	if err != nil {
 		p.w.t.Fatal(err)
 	}
@@ -248,8 +256,19 @@ func (p *person) fillFinance(value int32) {
 		if _, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{value}); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "SELECT add_fiscal_year(company_id, '2026-07-01', 12) FROM companies")
-		return err
+		for _, sql := range []string{
+			"SELECT add_fiscal_year(company_id, '2026-07-01', 12) FROM companies",
+			"SELECT set_period_status(company_id, period_id, 'open', '') FROM periods WHERE starts = '2026-07-01'",
+			`SELECT post_batch(company_id, NULL, 'key', '2026-07-01', 'normal', 'journal', NULL, '', 'Fill', jsonb_build_array(
+				jsonb_build_object('account', account_id, 'amount', '1', 'values', jsonb_build_array(value_id)),
+				jsonb_build_object('account', account_id, 'amount', '-1', 'values', jsonb_build_array(value_id))))
+				FROM accounts a, dimension_values WHERE a.code = '1000' AND value_id = ` + fmt.Sprint(value),
+		} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return fmt.Errorf("%s: %w", sql, err)
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		p.w.t.Fatal(err)
@@ -844,7 +863,11 @@ func TestTenantsAreSeparate(t *testing.T) {
 				}
 				return err
 			})
-			if err != nil {
+			if table == "document_numbers" { // the program may not even read it
+				if err == nil || !strings.Contains(err.Error(), "permission denied") {
+					t.Errorf("%s: got %v, want it refused", table, err)
+				}
+			} else if err != nil {
 				t.Errorf("%s: %v", table, err)
 			}
 			wrong.Close()

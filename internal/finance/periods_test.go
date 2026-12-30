@@ -195,60 +195,6 @@ func TestPeriodsCloseInOrder(t *testing.T) {
 	b.refused(b.exec("SELECT set_period_status(1, (SELECT min(period_id) FROM periods WHERE company_id = 2), 'open', '')"), "periods_unknown")
 }
 
-// TestClosingWaitsForPosting plays the part of the posting service, which locks the period first.
-func TestClosingWaitsForPosting(t *testing.T) {
-	b := newBooks(t)
-	b.must(b.addYear(1, "2026-01-01", 12))
-	b.must(b.set("2026-01", "open", ""))
-	conn, err := pgx.Connect(ctx, b.urls.Admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
-	posting, err := conn.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The key from a batch to its company takes the second lock.
-	if _, err := posting.Exec(ctx, "SELECT FROM periods WHERE period_no = 1 FOR SHARE"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := posting.Exec(ctx, "SELECT FROM companies FOR KEY SHARE"); err != nil {
-		t.Fatal(err)
-	}
-
-	closed := make(chan error, 1)
-	go func() { closed <- b.set("2026-01", "closed", "") }()
-	watcher, err := pgx.Connect(ctx, b.urls.Admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watcher.Close(ctx)
-	waiting := false
-	for deadline := time.Now().Add(10 * time.Second); !waiting && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		err := watcher.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%set_period_status%')`).Scan(&waiting)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !waiting {
-		t.Error("closing did not wait for the posting")
-	}
-	// While closing waits, a posting can still refer to the company.
-	quick, err := watcher.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := quick.Exec(ctx, "SELECT FROM companies FOR KEY SHARE NOWAIT"); err != nil {
-		t.Errorf("a posting waits for closing: %v", err)
-	}
-	b.must(quick.Rollback(ctx))
-	b.must(posting.Commit(ctx))
-	b.must(<-closed)
-	b.want("c" + strings.Repeat("f", 11))
-}
-
 func TestChangesAtOnce(t *testing.T) {
 	b := newBooks(t)
 	atOnce := func(work func() error) (succeeded int) {

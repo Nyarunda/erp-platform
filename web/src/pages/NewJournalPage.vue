@@ -1,0 +1,354 @@
+<script setup lang="ts">
+import { Check, Plus, TriangleAlert, X } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  call, type Account, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine, type JournalRef,
+  type JournalTemplate, type JournalText, type PostingRules,
+} from '../api'
+import AccountInput from '../components/AccountInput.vue'
+import ErrorNote from '../components/ErrorNote.vue'
+import { emptyLine, isEmpty, money, net, newKey, plain, ruleFor, sum, today, toUnits } from '../journals'
+import { monthName } from '../periods'
+import { indent, inOrder } from '../tree'
+import { useToasts } from '../stores/toasts'
+import { useAction } from '../useAction'
+import { useCompany } from '../useCompany'
+
+const { companyId, company, may } = useCompany('journals.post')
+const { busy, error, run } = useAction()
+const toasts = useToasts()
+const route = useRoute()
+const router = useRouter()
+
+/** Each line has its own number, so that the fields stay with their line when another is removed. */
+type Line = JournalLine & { row: number }
+let rows = 0
+const tidied = (text: string) => (toUnits(text) === undefined ? text : money(toUnits(text)!))
+const lineOf = (l: JournalLine): Line => ({
+  ...l,
+  debit: tidied(l.debit),
+  credit: tidied(l.credit),
+  currencyAmount: tidied(l.currencyAmount),
+  accountId: choices.value.some((a) => a.id === l.accountId) ? l.accountId : 0, // it may be switched off since
+  valueIds: [...l.valueIds],
+  row: ++rows,
+})
+
+const form = ref<Omit<JournalText, 'lines'> & { lines: Line[] }>()
+const draft = ref<{ id: number; version: number }>()
+const batches = ref<JournalBatch[]>([])
+const batchId = ref<number | null>(null)
+const templates = ref<JournalTemplate[]>([])
+const templateId = ref<number | null>(null)
+/** The form for saving this journal as a template, while it is open. */
+const naming = ref<{ id: number; name: string }>()
+const accounts = ref<Account[]>([])
+const dimensions = ref<Dimension[]>([])
+const years = ref<FiscalYear[]>([])
+const rules = ref<PostingRules>({ balancing: null, journalLimit: null, posted: false, rules: [] })
+const key = newKey() // one for this page, so that a second press cannot post twice
+
+const choices = computed(() => accounts.value.filter((a) => !a.group && !a.control && a.active))
+
+void run(async () => {
+  if (companyId.value === undefined) return
+  const from = `companies/${companyId.value}`
+  const [a, d, y, r, b, t] = await Promise.all([
+    call<Account[]>('GET', `${from}/accounts`),
+    call<Dimension[]>('GET', 'dimensions'),
+    call<FiscalYear[]>('GET', `${from}/years`),
+    call<PostingRules>('GET', `${from}/posting-rules`),
+    call<JournalBatch[]>('GET', `${from}/journal-batches`),
+    call<JournalTemplate[]>('GET', `${from}/journal-templates`),
+  ])
+  accounts.value = a
+  dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
+  years.value = y
+  rules.value = r
+  batches.value = b
+  batchId.value = b.find((one) => one.id === Number(route.query.batch))?.id ?? null
+  templates.value = t
+  form.value = await start(from)
+})
+
+/** A draft, a copy of a posted journal, or an empty journal. */
+async function start(from: string) {
+  if (route.query.draft) {
+    const found = (await call<Draft[]>('GET', `${from}/journal-drafts`)).find((d) => d.id === Number(route.query.draft))
+    if (found) {
+      draft.value = { id: found.id, version: found.version }
+      batchId.value = found.batchId
+      return { date: found.date, reference: found.reference, description: found.description, lines: found.lines.map(lineOf) }
+    }
+    error.value = 'Someone has posted or removed this draft.'
+  }
+  if (route.query.template) {
+    templateId.value = templates.value.find((t) => t.id === Number(route.query.template))?.id ?? null
+    const found = fromTemplate()
+    if (found) return found
+  }
+  if (route.query.copy) {
+    const old = await call<Journal>('GET', `${from}/journals/${route.query.copy}`)
+    const side = (text: string) => (toUnits(text) ? money(toUnits(text)!) : '')
+    const lines = old.entries.filter((e) => !e.automatic).map((e) => lineOf({
+      accountId: e.accountId, note: e.note, debit: side(e.debit), credit: side(e.credit), valueIds: e.values.map((v) => v.id),
+      currencyAmount: e.currency === company.value?.currency ? '' : side(e.currencyAmount.replace('-', '')),
+    }))
+    return { date: today(), reference: old.reference, description: old.description, lines }
+  }
+  return { date: today(), reference: '', description: '', lines: [lineOf(emptyLine()), lineOf(emptyLine())] }
+}
+
+/** The journal of the chosen template, with a date of today. */
+function fromTemplate() {
+  const t = templates.value.find((one) => one.id === templateId.value)
+  return t && { date: form.value?.date || today(), reference: t.reference, description: t.description, lines: t.lines.map(lineOf) }
+}
+function useTemplate() {
+  form.value = fromTemplate() ?? form.value
+}
+
+const otherCurrency = (l: JournalLine) => {
+  const own = accounts.value.find((a) => a.id === l.accountId)?.currency
+  return own && own !== company.value?.currency ? own : ''
+}
+const hasOtherCurrency = computed(() => form.value?.lines.some(otherCurrency) ?? false)
+
+const ruleOf = (l: JournalLine, d: Dimension) => ruleFor(rules.value.rules, accounts.value, l.accountId, d.id)
+const valueOf = (l: JournalLine, d: Dimension) => d.values.find((v) => l.valueIds.includes(v.id))?.id ?? null
+function setValue(l: JournalLine, d: Dimension, value: number | null) {
+  l.valueIds = l.valueIds.filter((id) => !d.values.some((v) => v.id === id))
+  if (value) l.valueIds.push(value)
+}
+
+/** Fills in the default values of the account, and clears what it does not allow. */
+function setAccount(l: JournalLine, id: number) {
+  l.accountId = id
+  if (!otherCurrency(l)) l.currencyAmount = ''
+  for (const d of dimensions.value) {
+    const rule = ruleOf(l, d)
+    if (rule?.rule === 'blocked') setValue(l, d, null)
+    if (rule?.rule === 'default' && !valueOf(l, d)) setValue(l, d, rule.valueId)
+  }
+}
+
+/** Writes an amount as it was understood. A line has a debit or a credit, not both. */
+function tidy(l: JournalLine, side: 'debit' | 'credit' | 'currencyAmount') {
+  l[side] = tidied(l[side])
+  if (l[side] && side !== 'currencyAmount') l[side === 'debit' ? 'credit' : 'debit'] = ''
+}
+const isWrong = (text: string) => text !== '' && toUnits(text) === undefined
+
+const debits = computed(() => sum((form.value?.lines ?? []).map((l) => toUnits(l.debit) ?? 0n)))
+const credits = computed(() => sum((form.value?.lines ?? []).map((l) => toUnits(l.credit) ?? 0n)))
+const difference = computed(() => (debits.value > credits.value ? debits.value - credits.value : credits.value - debits.value))
+
+type Finding = { state: 'right' | 'note' | 'wrong'; text: string }
+const findings = computed<Finding[]>(() => {
+  const f = form.value
+  if (!f) return []
+  const used = f.lines.filter((l) => !isEmpty(l))
+  const balanced = difference.value === 0n && debits.value > 0n
+  const list: Finding[] = [
+    balanced ? { state: 'right', text: 'Debits equal credits' }
+    : difference.value ? { state: 'wrong', text: `Debits and credits differ by ${money(difference.value)}` }
+    : { state: 'wrong', text: 'Enter a debit and a credit' },
+    periodFinding(f.date),
+  ]
+  const unfinished = f.lines.findIndex((l) => !isEmpty(l) && (!l.accountId || !net(l) || [l.debit, l.credit, l.currencyAmount].some(isWrong) || (otherCurrency(l) && !toUnits(l.currencyAmount))))
+  if (unfinished >= 0) list.push({ state: 'wrong', text: `Line ${unfinished + 1} is not finished` })
+  const balancing = dimensions.value.find((d) => d.id === rules.value.balancing?.dimensionId)
+  if (balancing && balanced && unfinished < 0) list.push(balancingFinding(balancing, used))
+  return list
+})
+const ready = computed(() => findings.value.length > 0 && findings.value.every((f) => f.state !== 'wrong'))
+
+function periodFinding(date: string): Finding {
+  const period = years.value.flatMap((y) => y.periods).find((p) => p.starts <= date && date <= p.ends)
+  if (!date) return { state: 'wrong', text: 'Choose a date' }
+  if (!period) return { state: 'wrong', text: 'No fiscal year has this date' }
+  const month = monthName(period.starts)
+  if (period.status === 'open') return { state: 'right', text: `${month} is open` }
+  if (period.status === 'adjusting') {
+    return may('journals.adjust')
+      ? { state: 'note', text: `${month} takes only adjustments, so this is posted as one` }
+      : { state: 'wrong', text: `${month} takes only adjustments, and you may not post them` }
+  }
+  return { state: 'wrong', text: `${month} is ${period.status === 'closed' ? 'closed' : 'not open yet'}` }
+}
+
+/** What the system will add so that each branch balances by itself. */
+function balancingFinding(d: Dimension, lines: JournalLine[]): Finding {
+  const without = lines.find((l) => !valueOf(l, d))
+  if (without) return { state: 'wrong', text: `Every line needs a value for ${d.name}` }
+  const totals = new Map<number, bigint>()
+  for (const l of lines) totals.set(valueOf(l, d)!, (totals.get(valueOf(l, d)!) ?? 0n) + net(l))
+  const count = [...totals.values()].filter((t) => t !== 0n).length
+  return count
+    ? { state: 'note', text: `Every ${d.name} must balance, so ${count} clearing lines are added when you post` }
+    : { state: 'right', text: `Every ${d.name} balances by itself` }
+}
+
+const text = (f: NonNullable<typeof form.value>): JournalText => ({
+  ...f,
+  lines: f.lines.map(({ row: _, ...l }) => ({ ...l, debit: plain(l.debit), credit: plain(l.credit), currencyAmount: plain(l.currencyAmount) })),
+})
+
+const save = (f: NonNullable<typeof form.value>) =>
+  run(async () => {
+    const body = { ...text(f), batchId: batchId.value }
+    const address = `companies/${companyId.value}/journal-drafts`
+    if (draft.value) {
+      await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
+      draft.value.version++
+    } else {
+      draft.value = await call<{ id: number; version: number }>('POST', address, body)
+      await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
+    }
+  }, 'Draft saved. It is not posted yet')
+
+const saveTemplate = (f: NonNullable<typeof form.value>, as: { id: number; name: string }) =>
+  run(async () => {
+    const address = `companies/${companyId.value}/journal-templates`
+    const body = { ...text(f), name: as.name }
+    await (as.id ? call('PUT', `${address}/${as.id}`, body) : call('POST', address, body))
+    naming.value = undefined
+    templates.value = await call<JournalTemplate[]>('GET', address)
+  }, `Template ${as.name} saved`)
+
+function nameTemplate() {
+  const from = templates.value.find((t) => t.id === templateId.value)
+  naming.value = { id: from?.id ?? 0, name: from?.name ?? '' }
+}
+
+async function post(f: NonNullable<typeof form.value>) {
+  // Empty lines go first, so that a line number in an answer is the one on the page.
+  f.lines = f.lines.filter((l) => !isEmpty(l))
+  let posted: JournalRef | undefined
+  await run(async () => {
+    posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ?? null })
+  })
+  if (posted) toasts.show(`${posted.number} posted`)
+  if (posted) await router.replace({ path: `/journals/${posted.id}`, query: { company: companyId.value } })
+}
+</script>
+
+<template>
+  <RouterLink class="link" :to="{ path: '/journals', query: { company: companyId } }">All journals</RouterLink>
+  <form v-if="form" class="mt-3" @submit.prevent="post(form)">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="page-title">New journal <span class="badge ml-1 align-middle">{{ draft ? 'Draft' : 'Not saved' }}</span></h1>
+        <p class="hint">{{ company?.name }}, in {{ company?.currency }}. It gets its number when you post it.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button v-if="may('posting.manage') && !naming" type="button" class="button-plain" :disabled="busy" @click="nameTemplate">Save as template</button>
+        <button type="button" class="button-plain" :disabled="busy" @click="save(form)">Save draft</button>
+        <button class="button" :disabled="busy || !ready"><Check class="size-4" aria-hidden="true" />Post journal</button>
+      </div>
+    </div>
+    <ErrorNote :text="error" />
+    <div v-if="naming" class="card mt-3 flex flex-wrap items-end gap-3">
+      <label v-if="templateId" class="label">
+        Save as
+        <select v-model="naming.id" class="input" name="template-as"><option :value="templateId">The same template</option><option :value="0">A new template</option></select>
+      </label>
+      <label class="label w-full max-w-sm">Name of the template <input v-model="naming.name" class="input" name="template-name" maxlength="100" /></label>
+      <button type="button" class="button" :disabled="busy || !naming.name.trim()" @click="saveTemplate(form, naming)">Save template</button>
+      <button type="button" class="button-plain" @click="naming = undefined">Cancel</button>
+    </div>
+    <div v-if="templates.length || batches.length" class="card mt-3 grid gap-4 sm:grid-cols-2">
+      <label v-if="templates.length" class="label">
+        Start from
+        <select v-model="templateId" class="input" name="template" @change="useTemplate">
+          <option :value="null">No template</option>
+          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+        <span class="hint block font-normal">Replaces the lines below with those of the template</span>
+      </label>
+      <label v-if="batches.length" class="label">
+        Batch
+        <select v-model="batchId" class="input" name="batch">
+          <option :value="null">No batch</option>
+          <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.name }}</option>
+        </select>
+        <span class="hint block font-normal">Save a draft to post it later with the batch</span>
+      </label>
+    </div>
+
+    <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
+      <div class="min-w-0 space-y-4">
+        <div class="card grid gap-4 sm:grid-cols-[1fr_1fr_2fr]">
+          <label class="label">Date <input v-model="form.date" type="date" class="input" name="date" required /></label>
+          <label class="label">Reference <input v-model="form.reference" class="input" name="reference" maxlength="100" /></label>
+          <label class="label">What for <input v-model="form.description" class="input" name="description" maxlength="500" required /></label>
+        </div>
+        <div class="card p-0!">
+          <datalist id="accounts"><option v-for="a in choices" :key="a.id" :value="`${a.code} ${a.name}`" /></datalist>
+          <div class="relative overflow-x-auto">
+            <table class="w-full text-left tabular-nums">
+              <thead>
+                <tr class="text-muted-foreground *:h-10 *:border-b *:border-border *:px-1.5 *:font-medium">
+                  <th class="w-8 pl-4!"><span class="sr-only">Line</span></th><th class="min-w-52">Account</th><th class="min-w-36">Note</th>
+                  <th v-for="d in dimensions" :key="d.id" class="min-w-36">{{ d.name }}</th>
+                  <th v-if="hasOtherCurrency" class="min-w-32 text-right">In its currency</th>
+                  <th class="min-w-32 text-right">Debit</th><th class="min-w-32 text-right">Credit</th><th class="w-10"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(l, i) in form.lines" :key="l.row" class="*:border-b *:border-border *:p-1.5 *:align-top">
+                  <td class="pt-3.5! pl-4! text-muted-foreground">{{ i + 1 }}</td>
+                  <td>
+                    <AccountInput :model-value="l.accountId" :accounts="choices" list="accounts" :aria-label="`Account of line ${i + 1}`" @update:model-value="setAccount(l, $event)" />
+                  </td>
+                  <td><input v-model="l.note" class="input mt-0" maxlength="200" :aria-label="`Note of line ${i + 1}`" /></td>
+                  <td v-for="d in dimensions" :key="d.id">
+                    <select class="input mt-0" :value="valueOf(l, d)" :disabled="ruleOf(l, d)?.rule === 'blocked'" :aria-label="`${d.name} of line ${i + 1}`" @change="setValue(l, d, Number(($event.target as HTMLSelectElement).value))">
+                      <option value="">{{ ruleOf(l, d)?.rule === 'blocked' ? 'Not used' : ['required', 'within'].includes(ruleOf(l, d)?.rule ?? '') ? 'Choose' : 'None' }}</option>
+                      <option v-for="{ row: v, depth } in inOrder(d.values)" v-show="v.active || v.id === valueOf(l, d)" :key="v.id" :value="v.id" :disabled="v.group || !v.active">{{ indent(depth) }}{{ v.name }}</option>
+                    </select>
+                  </td>
+                  <td v-if="hasOtherCurrency">
+                    <label v-if="otherCurrency(l)" class="flex items-center gap-1.5 text-xs">
+                      {{ otherCurrency(l) }}
+                      <input v-model="l.currencyAmount" class="input mt-0 text-right" :class="{ 'border-destructive!': isWrong(l.currencyAmount) }" inputmode="decimal" autocomplete="off" :aria-label="`${otherCurrency(l)} amount of line ${i + 1}`" @change="tidy(l, 'currencyAmount')" />
+                    </label>
+                  </td>
+                  <td v-for="side in ['debit', 'credit'] as const" :key="side">
+                    <input v-model="l[side]" class="input mt-0 text-right" :class="{ 'border-destructive!': isWrong(l[side]) }" :aria-invalid="isWrong(l[side])" inputmode="decimal" autocomplete="off" :aria-label="`${side === 'debit' ? 'Debit' : 'Credit'} of line ${i + 1}`" @change="tidy(l, side)" />
+                    <span v-if="isWrong(l[side])" class="text-xs text-destructive">Type it like 1,250.50</span>
+                  </td>
+                  <td><button type="button" class="button-icon" :aria-label="`Remove line ${i + 1}`" @click="form.lines.splice(i, 1)"><X class="size-4" aria-hidden="true" /></button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
+            <button type="button" class="button-plain button-small mr-auto" @click="form.lines.push(lineOf(emptyLine()))"><Plus class="size-4" aria-hidden="true" />Add line</button>
+            <dl class="flex flex-wrap gap-6 tabular-nums">
+              <div><dt class="text-xs text-muted-foreground">Debits</dt><dd class="font-medium">{{ money(debits) }}</dd></div>
+              <div><dt class="text-xs text-muted-foreground">Credits</dt><dd class="font-medium">{{ money(credits) }}</dd></div>
+              <div><dt class="text-xs text-muted-foreground">Difference</dt><dd class="font-medium">{{ money(difference) }}</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+      <section class="card" aria-labelledby="before">
+        <h2 id="before" class="section-title">Before you post</h2>
+        <ul class="mt-2 divide-y divide-border" aria-live="polite">
+          <li v-for="f in findings" :key="f.text" class="flex gap-2.5 py-2.5">
+            <Check v-if="f.state === 'right'" class="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+            <TriangleAlert v-else class="mt-0.5 size-4 shrink-0" :class="f.state === 'note' ? 'text-warning' : 'text-destructive'" aria-hidden="true" />
+            {{ f.text }}
+          </li>
+        </ul>
+        <p class="border-t border-border pt-3 text-muted-foreground">A posted journal cannot be changed. To correct it, reverse it and post a new one.</p>
+      </section>
+    </div>
+  </form>
+  <template v-else>
+    <ErrorNote :text="error" />
+    <p v-if="companyId === undefined" class="hint mt-6">Each company has its own journals, and there are no companies yet.</p>
+  </template>
+</template>

@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, ShieldCheck, Users } from '@lucide/vue'
+import { Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Settings, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
@@ -6,7 +6,11 @@ import ActivityPage from './pages/ActivityPage.vue'
 import CategoriesPage from './pages/CategoriesPage.vue'
 import CompaniesPage from './pages/CompaniesPage.vue'
 import DimensionsPage from './pages/DimensionsPage.vue'
+import FinanceSetupPage from './pages/FinanceSetupPage.vue'
 import HomePage from './pages/HomePage.vue'
+import JournalPage from './pages/JournalPage.vue'
+import JournalsPage from './pages/JournalsPage.vue'
+import NewJournalPage from './pages/NewJournalPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
 import PeriodsPage from './pages/PeriodsPage.vue'
 import RolesPage from './pages/RolesPage.vue'
@@ -40,10 +44,14 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: HomePage, meta: { menu: 'Home', icon: House } },
+  { path: '/journals', component: JournalsPage, meta: { menu: 'Journals', group: 'Finance', icon: NotebookPen, permission: 'journals.view' } },
+  { path: '/journals/new', component: NewJournalPage, meta: { permission: 'journals.post' } },
+  { path: '/journals/:id(\\d+)', component: JournalPage, meta: { permission: 'journals.view' } },
   { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', group: 'Finance', icon: ListTree, permission: 'accounts.view' } },
   { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', group: 'Finance', icon: ChartNoAxesGantt, permission: 'accounts.view' } },
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },
   { path: '/periods', component: PeriodsPage, meta: { menu: 'Periods', group: 'Finance', icon: CalendarDays, permission: 'periods.view' } },
+  { path: '/finance-setup', component: FinanceSetupPage, meta: { menu: 'Finance setup', group: 'Finance', icon: Settings, permission: 'accounts.view' } },
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', group: 'Set-up', icon: Building2, permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', group: 'Set-up', icon: Users, permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', group: 'Set-up', icon: ShieldCheck, permission: 'roles.manage' } },

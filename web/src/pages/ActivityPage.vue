@@ -51,13 +51,22 @@ const actions: Record<string, string> = {
   'period.adjusting': 'Period set to adjusting',
   'period.closed': 'Period closed',
   'period.reopened': 'Period reopened',
+  'journal.posted': 'Journal posted',
+  'journal.reversed': 'Journal reversed',
+  'posting_settings.changed': 'Posting settings changed',
+  'dimension_rule.added': 'Dimension rule added',
+  'dimension_rule.changed': 'Dimension rule changed',
+  'dimension_rule.removed': 'Dimension rule removed',
+  'journal_template.added': 'Journal template added',
+  'journal_template.changed': 'Journal template changed',
+  'journal_template.removed': 'Journal template removed',
 }
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
   <h1 class="page-title">Activity</h1>
-  <p class="mt-2 text-muted-foreground">Sign-ins and changes to access and setup, newest first. These records cannot be changed.</p>
+  <p class="mt-2 text-muted-foreground">Sign-ins, postings, and changes to access and setup, newest first. These records cannot be changed.</p>
   <ErrorNote :text="error" />
   <div v-if="list.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">

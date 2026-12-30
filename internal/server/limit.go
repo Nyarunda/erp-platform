@@ -10,40 +10,46 @@ import (
 const (
 	maxWrong    = 50
 	wrongPeriod = 5 * time.Minute
+
+	maxPostings      = 30
+	maxBatchPostings = 1000
+	postingPeriod    = time.Minute
 )
 
-// addressLimit counts wrong tries from each network address and starts again every period.
-type addressLimit struct {
+// limit counts the tries of each network address or user, and starts again every period.
+type limit struct {
+	most   int
+	period time.Duration
 	mu     sync.Mutex
 	since  time.Time
 	counts map[string]int
 	now    func() time.Time
 }
 
-func newAddressLimit() *addressLimit {
-	return &addressLimit{counts: map[string]int{}, now: time.Now}
+func newLimit(most int, period time.Duration) *limit {
+	return &limit{most: most, period: period, counts: map[string]int{}, now: time.Now}
 }
 
 // start counts the try before it is checked, so that tries sent together are limited too.
-func (l *addressLimit) start(address string) bool {
+func (l *limit) start(who string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now := l.now(); now.Sub(l.since) > wrongPeriod {
+	if now := l.now(); now.Sub(l.since) > l.period {
 		l.since = now
 		clear(l.counts)
 	}
-	if l.counts[address] >= maxWrong {
+	if l.counts[who] >= l.most {
 		return false
 	}
-	l.counts[address]++
+	l.counts[who]++
 	return true
 }
 
-func (l *addressLimit) succeeded(address string) {
+func (l *limit) succeeded(who string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.counts[address] > 0 {
-		l.counts[address]--
+	if l.counts[who] > 0 {
+		l.counts[who]--
 	}
 }
 

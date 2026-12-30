@@ -1,0 +1,79 @@
+import type { Account, DimensionRule, Draft, JournalLine } from './api'
+
+// Amounts are whole numbers of ten-thousandths, never floating point, so that sums are exact.
+const decimals = 4
+
+/**
+ * Reads an amount such as 1250.5 or 1,250.50. Gives undefined for anything else, also for 1,50:
+ * reading that as 150 would be wrong for someone who writes a comma before the cents.
+ */
+export function toUnits(text: string): bigint | undefined {
+  const found = /^(\d{1,20}|\d{1,3}(?:,\d{3}){1,6})(?:\.(\d{1,4}))?$/.exec(text.trim())
+  if (!found) return undefined
+  return BigInt(found[1]!.replaceAll(',', '') + (found[2] ?? '').padEnd(decimals, '0'))
+}
+
+/** Writes an amount such as 1,250.50. It has more than two decimals only when it needs them. */
+export function money(units: bigint): string {
+  const digits = (units < 0n ? -units : units).toString().padStart(decimals + 1, '0')
+  const whole = digits.slice(0, -decimals).replace(/\B(?=(\d{3})+$)/g, ',')
+  return `${units < 0n ? '-' : ''}${whole}.${digits.slice(-decimals).replace(/0{1,2}$/, '')}`
+}
+
+/** An amount from the server, such as -1250.5, in the form that people read. */
+export function shown(text: string): string {
+  const units = toUnits(text.replace('-', ''))
+  return units === undefined ? text : money(text.startsWith('-') ? -units : units)
+}
+
+/** The form that the server reads, or the text as it is when it is not an amount. */
+export const plain = (text: string) => (toUnits(text) === undefined ? text.trim() : text.trim().replaceAll(',', ''))
+
+export const emptyLine = (): JournalLine => ({ accountId: 0, note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] })
+
+export const isEmpty = (l: JournalLine) => !l.accountId && !l.note && !l.debit && !l.credit && !l.currencyAmount
+
+/** Debit minus credit. An amount that cannot be read counts as nil. */
+export const net = (l: JournalLine) => (toUnits(l.debit) ?? 0n) - (toUnits(l.credit) ?? 0n)
+
+export const sum = (amounts: bigint[]) => amounts.reduce((total, a) => total + a, 0n)
+
+export const draftName = (d: Draft) => d.description || 'Draft without a description'
+export const draftTotal = (d: Draft) => money(sum(d.lines.map((l) => toUnits(l.debit) ?? 0n)))
+
+/** The rule for a dimension on an account: its own, else that of the nearest group, else that of the company. */
+export function ruleFor(rules: DimensionRule[], accounts: Account[], accountId: number, dimensionId: number) {
+  const own = rules.filter((r) => r.dimensionId === dimensionId)
+  for (let at: number | null | undefined = accountId; at; at = accounts.find((a) => a.id === at)?.parentId) {
+    const found = own.find((r) => r.accountId === at)
+    if (found) return found
+  }
+  return own.find((r) => r.accountId === null)
+}
+
+/** The words for each rule. The names on the left come from the server. */
+export const ruleWords: Record<string, { name: string; hint: string }> = {
+  required: { name: 'Required', hint: 'A line must have a value' },
+  default: { name: 'Default', hint: 'A line without a value gets this one' },
+  within: { name: 'Within', hint: 'A line must have this value, or one inside it' },
+  blocked: { name: 'Blocked', hint: 'A line must not have a value' },
+  optional: { name: 'Optional', hint: 'No rule here, also when a group above has one' },
+}
+
+/** A name for one request. A repeated request with the same key posts once. */
+export const newKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/** Today where the user is, such as 2026-07-01. */
+export function today(): string {
+  const now = new Date()
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+}
+
+const words = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** A date in words, such as 1 Jul 2026. */
+export const dayName = (date: string) => {
+  const parts = Object.fromEntries(words.formatToParts(new Date(date)).map((p) => [p.type, p.value]))
+  return `${parts.day} ${parts.month} ${parts.year}`
+}

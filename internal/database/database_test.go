@@ -48,3 +48,19 @@ func TestEveryTableHasTenantSecurity(t *testing.T) {
 		t.Errorf("tables without tenant_id in the key or forced row security: %v", names)
 	}
 }
+
+// TestTenantSecurityCheckWorks makes sure that the check above notices a table that breaks the rule.
+func TestTenantSecurityCheckWorks(t *testing.T) {
+	urls := testdb.New(t)
+	conn, err := pgx.Connect(context.Background(), urls.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), "CREATE TABLE forgotten (id int PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if names := testdb.TablesWithoutTenantSecurity(t, urls); len(names) != 1 || names[0] != "forgotten" {
+		t.Errorf("got %v, want only the table without tenant security", names)
+	}
+}

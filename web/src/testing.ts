@@ -13,7 +13,7 @@ export const sent: { address: string; body: unknown }[] = []
 
 const everything = [
   'accounts.manage', 'accounts.view', 'activity.view', 'companies.manage', 'dimensions.manage',
-  'periods.manage', 'periods.reopen', 'periods.view', 'roles.manage', 'users.manage',
+  'journals.adjust', 'journals.post', 'journals.view', 'periods.manage', 'periods.reopen', 'periods.view', 'posting.manage', 'roles.manage', 'users.manage',
 ]
 export const me: Me = {
   organisation: 'Demo',

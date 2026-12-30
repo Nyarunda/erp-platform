@@ -54,11 +54,11 @@ UPDATE dimensions SET code = @code, name = @name WHERE dimension_id = @dimension
 DELETE FROM dimensions WHERE dimension_id = @dimension_id RETURNING code, name;
 
 -- name: DeleteDimensionCompanies :exec
-DELETE FROM dimension_companies WHERE dimension_id = @dimension_id;
+DELETE FROM dimension_companies WHERE dimension_id = @dimension_id AND company_id <> ALL (@keep::int[]);
 
 -- name: AddDimensionCompanies :exec
 INSERT INTO dimension_companies (tenant_id, dimension_id, company_id)
-SELECT DISTINCT current_tenant_id(), @dimension_id::int, unnest(@company_ids::int[]);
+SELECT DISTINCT current_tenant_id(), @dimension_id::int, unnest(@company_ids::int[]) ON CONFLICT DO NOTHING;
 
 -- name: ListCompanyCodes :many
 SELECT code FROM companies WHERE company_id = ANY (@company_ids::int[]) ORDER BY code;
@@ -93,3 +93,157 @@ SELECT remove_fiscal_year(@company_id, @year_id);
 
 -- name: SetPeriodStatus :exec
 SELECT set_period_status(@company_id, @period_id, @status, @reason);
+
+-- name: LimitPosting :exec
+-- A posting that hangs would hold up the closing of its period.
+SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', '20s', true),
+  set_config('idle_in_transaction_session_timeout', '20s', true);
+
+-- name: FindPeriod :one
+SELECT status FROM periods
+WHERE company_id = @company_id AND to_date(@day::text, 'YYYY-MM-DD') BETWEEN periods.starts AND periods.ends;
+
+-- name: PostJournal :one
+SELECT post_batch(@company_id, @user_id, @key, to_date(@day::text, 'YYYY-MM-DD'), @class, 'journal', NULL, @reference, @description, @lines)::bigint;
+
+-- name: ReverseJournal :one
+SELECT reverse_batch(@company_id, @user_id, @key, @batch_id, to_date(@day::text, 'YYYY-MM-DD'), @class, NULL, @description)::bigint;
+
+-- name: ListJournals :many
+-- Shows a journal when at least one line is within the user's reach, and adds up only those lines.
+-- Lines that were added automatically are left out of the total, so that it is what the user typed.
+SELECT b.batch_id, b.source_id, to_char(b.posting_date, 'YYYY-MM-DD') AS day, b.batch_class, b.reference, b.description,
+  b.posted_at, u.name AS posted_by, old.batch_id AS reverses_id, old.source_id AS reverses_number,
+  new.batch_id AS reversed_by_id, new.source_id AS reversed_by_number, lines.total::numeric AS total, lines.every_line::boolean AS every_line
+FROM gl_batches b
+CROSS JOIN LATERAL (
+  SELECT coalesce(sum(e.debit) FILTER (WHERE r.within_reach AND NOT e.is_automatic), 0) AS total, bool_and(r.within_reach) AS every_line, bool_or(r.within_reach) AS any_line
+  FROM gl_entries e CROSS JOIN LATERAL (SELECT @everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+    WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id AND s.value_id = ANY (@reach::int[])) AS within_reach) r
+  WHERE e.tenant_id = b.tenant_id AND e.company_id = b.company_id AND e.batch_id = b.batch_id
+) lines
+LEFT JOIN users u ON u.tenant_id = b.tenant_id AND u.user_id = b.posted_by
+LEFT JOIN gl_batches old ON old.tenant_id = b.tenant_id AND old.company_id = b.company_id AND old.batch_id = b.reverses_batch_id
+LEFT JOIN gl_batches new ON new.tenant_id = b.tenant_id AND new.company_id = b.company_id AND new.reverses_batch_id = b.batch_id
+WHERE b.company_id = @company_id AND b.source_type = 'journal' AND lines.any_line
+  AND (sqlc.narg(only)::bigint IS NULL OR b.batch_id = sqlc.narg(only))
+  AND (sqlc.narg(before)::bigint IS NULL OR b.batch_id < sqlc.narg(before))
+ORDER BY b.batch_id DESC LIMIT @max_rows;
+
+-- name: ListEntries :many
+SELECT e.line_no, e.account_id, a.code, a.name, e.note, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic,
+  ARRAY(SELECT s.value_id FROM dimension_set_entries s
+        WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id ORDER BY s.dimension_id)::int[] AS value_ids
+FROM gl_entries e JOIN accounts a USING (tenant_id, company_id, account_id)
+WHERE e.company_id = @company_id AND e.batch_id = @batch_id ORDER BY e.line_no;
+
+-- name: ListValuesByID :many
+SELECT v.value_id, d.name AS dimension, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
+WHERE v.value_id = ANY (@value_ids::int[]) ORDER BY d.code;
+
+-- name: ListDrafts :many
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
+FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
+WHERE d.company_id = @company_id AND (@everything::boolean OR d.created_by = @user_id)
+  AND (sqlc.narg(only)::int IS NULL OR d.draft_id = sqlc.narg(only))
+ORDER BY d.draft_id DESC;
+
+-- name: AddDraft :one
+INSERT INTO journal_drafts (tenant_id, company_id, journal_batch_id, content, created_by, saved_by)
+VALUES (current_tenant_id(), @company_id, @journal_batch_id, @content, @user_id, @user_id) RETURNING draft_id, version;
+
+-- name: UpdateDraft :execrows
+UPDATE journal_drafts SET journal_batch_id = @journal_batch_id, content = @content, saved_by = @user_id, saved_at = now(), version = version + 1
+WHERE company_id = @company_id AND draft_id = @draft_id AND version = @version AND (@everything::boolean OR created_by = @user_id);
+
+-- name: DeleteDraft :execrows
+DELETE FROM journal_drafts
+WHERE company_id = @company_id AND draft_id = @draft_id AND (@everything::boolean OR created_by = @user_id)
+  AND (sqlc.narg(version)::int IS NULL OR version = sqlc.narg(version));
+
+-- name: LockJournalBatch :one
+-- Keeps the batch as it is until this change is saved, so that the count of its drafts is right.
+SELECT journal_batch_id FROM journal_batches WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id FOR UPDATE;
+
+-- name: CountDraftsInBatch :one
+SELECT count(*) FROM journal_drafts WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id;
+
+-- name: ListJournalBatches :many
+SELECT journal_batch_id, name FROM journal_batches WHERE company_id = @company_id ORDER BY lower(name);
+
+-- name: AddJournalBatch :one
+INSERT INTO journal_batches (tenant_id, company_id, name, created_by)
+VALUES (current_tenant_id(), @company_id, @name, @user_id) RETURNING journal_batch_id;
+
+-- name: UpdateJournalBatch :execrows
+UPDATE journal_batches SET name = @name WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id;
+
+-- name: DeleteJournalBatch :one
+DELETE FROM journal_batches WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id RETURNING name;
+
+-- name: ListJournalTemplates :many
+SELECT template_id, name, content FROM journal_templates WHERE company_id = @company_id ORDER BY lower(name);
+
+-- name: AddJournalTemplate :one
+INSERT INTO journal_templates (tenant_id, company_id, name, content)
+VALUES (current_tenant_id(), @company_id, @name, @content) RETURNING template_id;
+
+-- name: UpdateJournalTemplate :execrows
+UPDATE journal_templates SET name = @name, content = @content WHERE company_id = @company_id AND template_id = @template_id;
+
+-- name: DeleteJournalTemplate :one
+DELETE FROM journal_templates WHERE company_id = @company_id AND template_id = @template_id RETURNING name;
+
+-- name: FindOwnPosting :one
+-- What an earlier request of this user with this key has posted.
+SELECT batch_id, source_id FROM gl_batches WHERE company_id = @company_id AND idempotency_key = @key AND posted_by = @user_id::int;
+
+-- name: HasPostings :one
+SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = @company_id)::boolean;
+
+-- name: IsPostedNow :one
+-- Whether this transaction has made the batch, and not an earlier request.
+SELECT (posted_xid = pg_current_xact_id())::boolean FROM gl_batches WHERE company_id = @company_id AND batch_id = @batch_id;
+
+-- name: ListDimensionRules :many
+SELECT rule_id, account_id, dimension_id, rule, value_id FROM dimension_rules WHERE company_id = @company_id ORDER BY rule_id;
+
+-- name: AddDimensionRule :exec
+INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id)
+VALUES (current_tenant_id(), @company_id, @account_id, @dimension_id, @rule, @value_id);
+
+-- name: UpdateDimensionRule :execrows
+UPDATE dimension_rules SET account_id = @account_id, dimension_id = @dimension_id, rule = @rule, value_id = @value_id
+WHERE company_id = @company_id AND rule_id = @rule_id;
+
+-- name: DeleteDimensionRule :one
+DELETE FROM dimension_rules WHERE company_id = @company_id AND rule_id = @rule_id RETURNING account_id, dimension_id;
+
+-- name: GetBalancing :one
+SELECT dimension_id, clearing_account_id FROM balancing_dimensions WHERE company_id = @company_id;
+
+-- name: SetBalancing :exec
+INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
+VALUES (current_tenant_id(), @company_id, @dimension_id, @clearing_account_id)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET dimension_id = excluded.dimension_id, clearing_account_id = excluded.clearing_account_id;
+
+-- name: DeleteBalancing :exec
+DELETE FROM balancing_dimensions WHERE company_id = @company_id;
+
+-- name: GetJournalLimit :one
+SELECT amount FROM journal_limits WHERE company_id = @company_id;
+
+-- name: SetJournalLimit :exec
+INSERT INTO journal_limits (tenant_id, company_id, amount) VALUES (current_tenant_id(), @company_id, @amount)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET amount = excluded.amount;
+
+-- name: DeleteJournalLimit :exec
+DELETE FROM journal_limits WHERE company_id = @company_id;
+
+-- name: GetJournalNumber :one
+SELECT source_id FROM gl_batches WHERE company_id = @company_id AND batch_id = @batch_id;
+
+-- name: ListLedgerDifferences :many
+-- For the owner role only.
+SELECT c.code, d.what::text AS what, d.difference::numeric AS difference
+FROM ledger_differences() d JOIN companies c USING (company_id) ORDER BY c.code, d.what LIMIT 100;

@@ -6,6 +6,7 @@ package financedb
 
 import (
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 )
 
 type Account struct {
@@ -67,8 +68,8 @@ type ApprovalFlow struct {
 	IsActive     bool
 	AllowOwn     bool
 	CompanyID    *int32
-	AmountFrom   pgtype.Numeric
-	AmountBelow  pgtype.Numeric
+	AmountFrom   decimal.NullDecimal
+	AmountBelow  decimal.NullDecimal
 	ValueID      *int32
 	SenderRoleID *int32
 }
@@ -80,7 +81,7 @@ type ApprovalRequest struct {
 	CompanyID   int32
 	DocumentID  string
 	Title       string
-	Amount      pgtype.Numeric
+	Amount      decimal.Decimal
 	Currency    string
 	Places      []byte
 	Picture     []byte
@@ -127,8 +128,8 @@ type ApprovalStep struct {
 	Name         string
 	Needed       int32
 	RemindDays   *int32
-	AmountFrom   pgtype.Numeric
-	AmountBelow  pgtype.Numeric
+	AmountFrom   decimal.NullDecimal
+	AmountBelow  decimal.NullDecimal
 	ValueID      *int32
 	SenderRoleID *int32
 }
@@ -141,6 +142,14 @@ type ApprovalStepApprover struct {
 	UserID     *int32
 	RoleID     *int32
 	AfterDays  int32
+}
+
+type BalancingDimension struct {
+	TenantID          int32
+	CompanyID         int32
+	DimensionID       int32
+	ClearingAccountID int32
+	AccountIsGroup    bool
 }
 
 type Company struct {
@@ -162,6 +171,17 @@ type DimensionCompany struct {
 	TenantID    int32
 	DimensionID int32
 	CompanyID   int32
+}
+
+type DimensionRule struct {
+	TenantID     int32
+	RuleID       int32
+	CompanyID    int32
+	AccountID    *int32
+	DimensionID  int32
+	Rule         string
+	ValueID      *int32
+	ValueIsGroup *bool
 }
 
 type DimensionSet struct {
@@ -190,12 +210,106 @@ type DimensionValue struct {
 	ParentIsGroup bool
 }
 
+type DocumentNumber struct {
+	TenantID   int32
+	CompanyID  int32
+	SourceType string
+	LastNumber int64
+}
+
 type FiscalYear struct {
 	TenantID  int32
 	CompanyID int32
 	YearID    int32
 	Starts    pgtype.Date
 	Ends      pgtype.Date
+}
+
+type GlBalance struct {
+	TenantID       int32
+	CompanyID      int32
+	PeriodID       int32
+	AccountID      int32
+	DimensionSetID int64
+	BatchClass     string
+	Slot           int16
+	Debit          decimal.Decimal
+	Credit         decimal.Decimal
+}
+
+type GlBatch struct {
+	TenantID        int32
+	CompanyID       int32
+	BatchID         int64
+	PeriodID        int32
+	PostingDate     pgtype.Date
+	BatchClass      string
+	SourceType      string
+	SourceID        string
+	Reference       string
+	Description     string
+	Currency        string
+	IdempotencyKey  string
+	RequestHash     []byte
+	ReversesBatchID *int64
+	PostedAt        pgtype.Timestamptz
+	PostedBy        *int32
+	PostedXid       pgtype.Uint64
+}
+
+type GlEntry struct {
+	TenantID       int32
+	CompanyID      int32
+	BatchID        int64
+	LineNo         int32
+	AccountID      int32
+	PostingDate    pgtype.Date
+	PeriodID       int32
+	DimensionSetID int64
+	Note           string
+	Amount         decimal.Decimal
+	Debit          decimal.Decimal
+	Credit         decimal.Decimal
+	TxnCurrency    string
+	TxnAmount      decimal.Decimal
+	AccountAmount  decimal.Decimal
+	IsAutomatic    bool
+	AccountIsGroup bool
+}
+
+type JournalBatch struct {
+	TenantID       int32
+	CompanyID      int32
+	JournalBatchID int32
+	Name           string
+	CreatedBy      int32
+	CreatedAt      pgtype.Timestamptz
+}
+
+type JournalDraft struct {
+	TenantID       int32
+	CompanyID      int32
+	DraftID        int32
+	Version        int32
+	Content        []byte
+	CreatedBy      int32
+	SavedBy        int32
+	SavedAt        pgtype.Timestamptz
+	JournalBatchID *int32
+}
+
+type JournalLimit struct {
+	TenantID  int32
+	CompanyID int32
+	Amount    decimal.Decimal
+}
+
+type JournalTemplate struct {
+	TenantID   int32
+	CompanyID  int32
+	TemplateID int32
+	Name       string
+	Content    []byte
 }
 
 type Notification struct {

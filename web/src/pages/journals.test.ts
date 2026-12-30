@@ -1,0 +1,327 @@
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, expect, test } from 'vitest'
+import type { Account, DimensionRule, Entry, Journal, PostingRules } from '../api'
+import { dayName, money, plain, ruleFor, shown, toUnits } from '../journals'
+import { router } from '../router'
+import { answers, branches, me, open, press, sent, type Page } from '../testing'
+
+const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false }
+const accounts: Account[] = [
+  { ...account, id: 1, code: '1010', name: 'Main bank', type: 'bank' },
+  { ...account, id: 2, code: '1020', name: 'Dollar bank', type: 'bank', currency: 'USD' },
+  { ...account, id: 3, code: '1100', name: 'Customers', type: 'receivable', control: true },
+  { ...account, id: 5, code: '6000', name: 'Costs', group: true },
+  { ...account, id: 6, code: '6100', name: 'Rent', parentId: 5 },
+  { ...account, id: 7, code: '6200', name: 'Old rent', parentId: 5, active: false },
+]
+const noRules: PostingRules = { balancing: null, journalLimit: null, posted: false, rules: [] }
+const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
+const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
+
+const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', code: 'MSA', name: 'Mombasa' }] }
+const journal: Journal = {
+  id: 9, number: 'JV-00001', date: '2026-01-31', adjustment: false, reference: 'R1', description: 'Rent', total: '1250.5', complete: true,
+  postedAt: '2026-01-31T09:00:00Z', postedBy: 'Asha', reverses: null, reversedBy: null,
+  entries: [
+    entry,
+    { ...entry, line: 2, accountId: 2, account: '1020 Dollar bank', note: '', debit: '0', credit: '1250.5', currency: 'USD', currencyAmount: '-10', values: [] },
+    { ...entry, line: 3, accountId: 1, account: '1900 Clearing', debit: '0', credit: '0.5', automatic: true },
+  ],
+}
+
+beforeEach(() => {
+  answers['GET companies/5/accounts'] = { body: accounts }
+  answers['GET dimensions'] = { body: [{ id: 3, code: 'BRANCH', name: 'Branch', companyIds: [5], values: branches }] }
+  answers['GET companies/5/years'] = { body: status('open') }
+  answers['GET companies/5/posting-rules'] = { body: noRules }
+  answers['GET companies/5/journals'] = { body: [] }
+  answers['GET companies/5/journal-drafts'] = { body: [] }
+  answers['GET companies/5/journal-batches'] = { body: [] }
+  answers['GET companies/5/journal-templates'] = { body: [] }
+  answers['GET companies/5/journals/9'] = { body: journal }
+})
+
+const field = (page: Page, label: string) => page.get(`[aria-label="${label}"]`)
+const fill = async (page: Page, values: Record<string, string | number>) => {
+  for (const [label, value] of Object.entries(values)) await field(page, label).setValue(value)
+}
+/** Changes a text field and leaves it, as setValue does not send the change event for one. */
+const type = async (page: Page, values: Record<string, string>) => {
+  for (const [label, value] of Object.entries(values)) {
+    await field(page, label).setValue(value)
+    await field(page, label).trigger('change')
+  }
+}
+const findings = (page: Page) => page.findAll('[aria-labelledby=before] li').map((li) => li.text())
+const postButton = (page: Page) => page.findAll('button').find((b) => b.text() === 'Post journal')!
+const lastSent = () => sent.findLast((s) => !s.address.startsWith('GET'))
+const submit = async (page: Page) => {
+  await page.get('main form').trigger('submit')
+  await flushPromises()
+}
+
+async function rentJournal() {
+  const page = await open('/journals/new')
+  await page.get('[name=date]').setValue('2026-01-31')
+  await page.get('[name=description]').setValue('Rent')
+  await type(page, { 'Account of line 1': 'rent', 'Debit of line 1': '1000', 'Account of line 2': '1010', 'Credit of line 2': '900' })
+  return page
+}
+
+test('reads and writes amounts exactly', () => {
+  for (const [text, units] of [['1250.5', 12505000n], ['1,250.50', 12505000n], [' 12,345,678.1234 ', 123456781234n], ['0.0001', 1n]] as const) {
+    expect(toUnits(text)).toBe(units)
+  }
+  for (const text of ['', '1,50', '12,34.5', '1.23456', '-5', '1e3', '.5', 'x', '1 000']) expect(toUnits(text)).toBeUndefined()
+  expect([money(12505000n), money(123456781234n), money(-1n), money(0n), money(10000000n)]).toEqual(['1,250.50', '12,345,678.1234', '-0.0001', '0.00', '1,000.00'])
+  expect([shown('-1250.5'), shown('9007199254740993.25'), plain(' 1,000.50 '), plain('1,50')]).toEqual(['-1,250.50', '9,007,199,254,740,993.25', '1000.50', '1,50'])
+  expect(dayName('2026-01-31')).toBe('31 Jan 2026')
+})
+
+test('finds the nearest rule', () => {
+  const rules = [rule(1, null, 'required'), rule(2, 5, 'blocked')]
+  expect(ruleFor(rules, accounts, 6, 3)?.id).toBe(2)
+  expect(ruleFor([...rules, rule(3, 6, 'optional')], accounts, 6, 3)?.id).toBe(3)
+  expect(ruleFor(rules, accounts, 1, 3)?.id).toBe(1)
+  expect(ruleFor(rules, accounts, 1, 4)).toBeUndefined()
+})
+
+test('posts a journal once it balances', async () => {
+  answers['POST companies/5/journals'] = { body: { id: 9, number: 'JV-00001' } }
+  const page = await rentJournal()
+  expect(findings(page)).toEqual(['Debits and credits differ by 100.00', 'January 2026 is open'])
+  expect(postButton(page).attributes('disabled')).toBeDefined()
+  await type(page, { 'Credit of line 2': '1000' })
+  await fill(page, { 'Branch of line 1': 32 })
+  await press(page, 'Add line') // stays empty, and is left out
+  expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
+  expect(postButton(page).attributes('disabled')).toBeUndefined()
+  await submit(page)
+  const line = { note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] }
+  expect(lastSent()).toEqual({
+    address: 'POST companies/5/journals',
+    body: {
+      key: expect.stringMatching(/^[0-9a-f]{32}$/), draft: null, date: '2026-01-31', reference: '', description: 'Rent',
+      lines: [{ ...line, accountId: 6, debit: '1000.00', valueIds: [32] }, { ...line, accountId: 1, credit: '1000.00' }],
+    },
+  })
+  expect(router.currentRoute.value.fullPath).toBe('/journals/9?company=5')
+  expect(page.get('h1').text()).toContain('JV-00001')
+})
+
+test('a second try sends the same key', async () => {
+  answers['POST companies/5/journals'] = { status: 422, body: { error: 'Line 1: no.' } }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  await submit(page)
+  expect(page.get('[role=alert] p').text()).toBe('Line 1: no.')
+  await submit(page)
+  const keys = sent.filter((s) => s.address.startsWith('POST')).map((s) => (s.body as { key: string }).key)
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+})
+
+test('offers only accounts that a journal can use', async () => {
+  const page = await open('/journals/new')
+  expect(page.findAll('datalist option').map((o) => o.attributes('value'))).toEqual(['1010 Main bank', '1020 Dollar bank', '6100 Rent'])
+  await type(page, { 'Account of line 1': 'bank' }) // two fit
+  expect(page.text()).toContain('Choose an account from the list')
+})
+
+test('a wrong amount is pointed out and never guessed', async () => {
+  const page = await rentJournal()
+  await type(page, { 'Debit of line 1': '1,50' })
+  expect(page.text()).toContain('Type it like 1,250.50')
+  expect(findings(page)).toContain('Line 1 is not finished')
+  await type(page, { 'Credit of line 1': '5' }) // a line has one side
+  expect((field(page, 'Debit of line 1').element as HTMLInputElement).value).toBe('')
+})
+
+test('asks for the amount in the currency of the account', async () => {
+  const page = await rentJournal()
+  await type(page, { 'Account of line 2': '1020', 'Credit of line 2': '1000' })
+  expect(findings(page)).toContain('Line 2 is not finished')
+  await type(page, { 'USD amount of line 2': '7.75' })
+  expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
+})
+
+test('shows what the rules do before posting', async () => {
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, balancing: { dimensionId: 3, clearingAccountId: 1 }, rules: [rule(1, 5, 'default', 32)] } }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  expect((field(page, 'Branch of line 1').element as HTMLSelectElement).value).toBe('32')
+  expect(findings(page)).toContain('Every line needs a value for Branch')
+  await fill(page, { 'Branch of line 2': 33 })
+  expect(findings(page)).toContain('Every Branch must balance, so 2 clearing lines are added when you post')
+  await fill(page, { 'Branch of line 2': 32 })
+  expect(findings(page)).toContain('Every Branch balances by itself')
+})
+
+test.each([
+  ['closed', undefined, 'January 2026 is closed', false],
+  ['future', undefined, 'January 2026 is not open yet', false],
+  ['adjusting', undefined, 'January 2026 takes only adjustments, so this is posted as one', true],
+  ['adjusting', ['journals.view', 'journals.post'], 'January 2026 takes only adjustments, and you may not post them', false],
+])('a period that is %s, for %j', async (name, permissions, text, possible) => {
+  answers['GET companies/5/years'] = { body: status(name) }
+  if (permissions) answers['GET me'] = { body: { ...me, permissions: [], companies: [{ ...me.companies[0], permissions }] } }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  expect(findings(page)).toContain(text)
+  expect(postButton(page).attributes('disabled') === undefined).toBe(possible)
+})
+
+test('saves a draft, saves it again and posts it', async () => {
+  answers['POST companies/5/journal-drafts'] = { body: { id: 4, version: 1 } }
+  answers['PUT companies/5/journal-drafts/4'] = {}
+  answers['POST companies/5/journals'] = { body: { id: 9, number: 'JV-00001' } }
+  const page = await rentJournal()
+  await press(page, 'Save draft')
+  expect(router.currentRoute.value.query.draft).toBe('4')
+  await type(page, { 'Credit of line 2': '1000' })
+  await press(page, 'Save draft')
+  expect(lastSent()).toMatchObject({ address: 'PUT companies/5/journal-drafts/4', body: { version: 1 } })
+  await submit(page)
+  expect(lastSent()).toMatchObject({ address: 'POST companies/5/journals', body: { draft: { id: 4, version: 2 } } })
+})
+
+test('lists drafts and journals, and removes a draft after a second press', async () => {
+  const draft = { id: 4, version: 2, date: '', reference: '', description: 'Later', batchId: null, lines: [{ accountId: 6, note: '', debit: '12', credit: '', currencyAmount: '', valueIds: [] }], savedAt: '2026-01-31T09:00:00Z', savedBy: 'Omar' }
+  answers['GET companies/5/journal-drafts'] = { body: [draft] }
+  answers['GET companies/5/journals'] = { body: [{ ...journal, complete: false, entries: [] }] }
+  answers['DELETE companies/5/journal-drafts/4'] = {}
+  const page = await open('/journals')
+  expect(page.text()).toContain('Omar')
+  expect(page.text()).toContain('1,250.50 Your lines only')
+  await press(page, 'Remove draft Later')
+  expect(lastSent()).toBeUndefined()
+  await press(page, 'Remove')
+  expect(lastSent()?.address).toBe('DELETE companies/5/journal-drafts/4')
+  await page.get('a[href*="draft=4"]').trigger('click')
+  await flushPromises()
+  expect((field(page, 'Debit of line 1').element as HTMLInputElement).value).toBe('12.00')
+})
+
+test('reverses with a reason and opens the reversal', async () => {
+  answers['POST companies/5/journals/9/reverse'] = { body: { id: 10, number: 'JV-00002' } }
+  answers['GET companies/5/journals/10'] = { body: { ...journal, id: 10, number: 'JV-00002', reverses: { id: 9, number: 'JV-00001' } } }
+  const page = await open('/journals/9?company=5')
+  expect(page.text()).toContain('Added automatically')
+  expect(page.text()).toContain('USD 10.00')
+  await press(page, 'Reverse')
+  await page.get('[name=reason]').setValue('Paid twice')
+  await submit(page)
+  expect(lastSent()).toMatchObject({ address: 'POST companies/5/journals/9/reverse', body: { reason: 'Paid twice', key: expect.any(String) } })
+  expect(page.get('h1').text()).toContain('JV-00002')
+  expect(page.text()).toContain('This reverses JV-00001')
+  expect(page.findAll('button').some((b) => b.text() === 'Reverse')).toBe(false)
+})
+
+test('copies a journal without the lines that the system added', async () => {
+  const page = await open('/journals/9?company=5')
+  await page.get('a[href*="copy=9"]').trigger('click')
+  await flushPromises()
+  expect(page.findAll('tbody tr')).toHaveLength(2)
+  const values = ['Account of line 1', 'Debit of line 1', 'Branch of line 1', 'Credit of line 2', 'USD amount of line 2'].map((l) => (field(page, l).element as HTMLInputElement).value)
+  expect(values).toEqual(['6100 Rent', '1,250.50', '32', '1,250.50', '10.00'])
+})
+
+test('someone who only sees journals gets no buttons to change them', async () => {
+  answers['GET me'] = { body: { ...me, permissions: [], companies: [{ ...me.companies[0], permissions: ['journals.view'] }] } }
+  const page = await open('/journals/9?company=5')
+  expect(page.text()).toContain('JV-00001')
+  expect(page.findAll('main button, main a').map((b) => b.text())).toEqual(['All journals'])
+  expect(sent.some((s) => s.address.includes('drafts'))).toBe(false)
+})
+
+test('changes the settings and rules of a company', async () => {
+  answers['PUT companies/5/posting-rules'] = {}
+  answers['POST companies/5/dimension-rules'] = {}
+  answers['DELETE companies/5/dimension-rules/1'] = {}
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, rules: [rule(1, 6, 'within', 31)] } }
+  const page = await open('/finance-setup')
+  expect(page.get('tbody').text()).toContain('Within Coast')
+  await page.get('[name=balancing]').setValue(3)
+  await page.get('[name=clearing]').setValue(1)
+  await page.get('[name=limit]').setValue('500,000')
+  await submit(page)
+  expect(lastSent()?.body).toEqual({ balancing: { dimensionId: 3, clearingAccountId: 1 }, journalLimit: '500000', reason: '' })
+  expect(page.text()).toContain('Settings saved')
+  await press(page, 'Add rule')
+  await page.get('[name=rule]').setValue('default')
+  await page.get('[name=value]').setValue(33)
+  await page.findAll('main form')[1]!.trigger('submit')
+  await flushPromises()
+  expect(lastSent()?.body).toEqual(rule(0, null, 'default', 33))
+  await press(page, 'Remove rule for Branch on 6100 Rent')
+  await press(page, 'Remove')
+  expect(lastSent()?.address).toBe('DELETE companies/5/dimension-rules/1')
+})
+
+const line = { accountId: 6, note: '', debit: '12', credit: '', currencyAmount: '', valueIds: [] }
+const saved = { version: 1, date: '2026-01-31', reference: '', batchId: 8, lines: [line], savedAt: '2026-01-31T09:00:00Z', savedBy: 'Omar' }
+const template = { id: 3, name: 'Monthly rent', date: '', reference: 'RENT', description: 'Rent', lines: [line, { ...line, accountId: 1, debit: '', credit: '12' }] }
+
+test('posts a batch, shows what went wrong and keeps going', async () => {
+  answers['GET companies/5/journal-batches'] = { body: [{ id: 8, name: 'December' }] }
+  answers['GET companies/5/journal-drafts'] = { body: [{ ...saved, id: 13, description: 'Third' }, { ...saved, id: 12, description: 'Second' }, { ...saved, id: 11, description: 'First' }] }
+  answers['POST companies/5/journal-drafts/11/post'] = { body: { id: 1, number: 'JV-00001' } }
+  answers['POST companies/5/journal-drafts/12/post'] = { status: 422, body: { error: 'The period is closed.' } }
+  answers['POST companies/5/journal-drafts/13/post'] = { body: { id: 2, number: 'JV-00002' } }
+  const page = await open('/journals')
+  await press(page, 'Check')
+  expect(lastSent()?.body).toEqual({ version: 1, check: true })
+  await press(page, 'Close')
+  await press(page, 'Post all')
+  expect(page.text()).toContain('Post 3 drafts?')
+  await press(page, 'Post')
+  const posts = sent.filter((s) => s.address.endsWith('/post')).slice(3)
+  expect(posts.map((s) => s.address.split('/')[3])).toEqual(['11', '12', '13'])
+  const window = page.get('[role=dialog]')
+  expect(window.text()).toContain('3 of 3100%')
+  expect(window.findAll('li').map((l) => l.text())).toEqual(['Second, 12.00The period is closed.'])
+  expect(page.text()).toContain('2 journals posted')
+  await press(page, 'Close')
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+})
+
+test('adds a batch and saves a draft in it', async () => {
+  answers['POST companies/5/journal-batches'] = {}
+  answers['POST companies/5/journal-drafts'] = { body: { id: 4, version: 1 } }
+  const page = await open('/journals')
+  await press(page, 'New batch')
+  await page.get('[name=batch]').setValue('December')
+  answers['GET companies/5/journal-batches'] = { body: [{ id: 8, name: 'December' }] }
+  await submit(page)
+  expect(lastSent()).toEqual({ address: 'POST companies/5/journal-batches', body: { name: 'December' } })
+  await page.get('a[href*="batch=8"]').trigger('click')
+  await flushPromises()
+  await press(page, 'Save draft')
+  expect(lastSent()?.body).toMatchObject({ batchId: 8 })
+})
+
+test('starts from a template and saves one', async () => {
+  answers['GET companies/5/journal-templates'] = { body: [template] }
+  answers['PUT companies/5/journal-templates/3'] = {}
+  const page = await open('/journals/new')
+  await page.get('[name=date]').setValue('2026-01-15')
+  await page.get('[name=template]').setValue(3)
+  expect((page.get('[name=date]').element as HTMLInputElement).value).toBe('2026-01-15')
+  expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
+  await press(page, 'Save as template')
+  await page.get('[name=template-name]').setValue('Rent')
+  await press(page, 'Save template')
+  expect(lastSent()).toMatchObject({ address: 'PUT companies/5/journal-templates/3', body: { name: 'Rent', description: 'Rent' } })
+  expect(page.text()).toContain('Template Rent saved')
+})
+
+test('asks for a reason to change how a company with postings balances', async () => {
+  answers['PUT companies/5/posting-rules'] = {}
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, posted: true, balancing: { dimensionId: 3, clearingAccountId: 1 } } }
+  const page = await open('/finance-setup')
+  expect(page.find('[name=reason]').exists()).toBe(false)
+  await page.get('[name=clearing]').setValue(6)
+  await page.get('[name=reason]').setValue('New clearing account')
+  await submit(page)
+  expect(lastSent()?.body).toMatchObject({ reason: 'New clearing account', balancing: { clearingAccountId: 6 } })
+})
