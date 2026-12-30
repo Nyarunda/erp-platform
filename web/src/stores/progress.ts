@@ -5,6 +5,8 @@ import { ApiError } from '../api'
 export interface Problem {
   name: string
   text: string
+  /** The work was done, and this is only worth a look. */
+  warning?: boolean
 }
 
 interface Job {
@@ -35,7 +37,7 @@ export const useProgress = defineStore('progress', () => {
   /**
    * Does the work for each item, one after another. When the server refuses one, its reason is
    * listed and the next one goes on. Work must be safe to repeat, because a lost connection leaves
-   * open whether the last item was done.
+   * open whether the last item was done. When it gives back a text, that is listed as a warning.
    */
   async function runAll<T>(title: string, items: T[], nameOf: (item: T) => string, work: (item: T) => Promise<unknown>) {
     if (running.value) return { done: 0, problems: [] as Problem[] }
@@ -46,7 +48,8 @@ export const useProgress = defineStore('progress', () => {
     try {
       for (let i = 0; i < items.length && now.state === 'running'; ) {
         try {
-          await work(items[i]!)
+          const warning = await work(items[i]!)
+          if (typeof warning === 'string' && warning) now.problems.push({ name: nameOf(items[i]!), text: warning, warning: true })
           now.note = ''
         } catch (e) {
           if (!(e instanceof ApiError)) throw e

@@ -58,6 +58,9 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 		}
 		return finance.ReadJournal(s, company, id)
 	}))
+	mux.HandleFunc("GET /api/companies/{company}/journal-reference", a.inCompany(see, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return finance.FindReference(s, company, r.URL.Query().Get("text"))
+	}))
 	mux.HandleFunc("POST /api/companies/{company}/journals", a.inCompany(post, posting(a.postings, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		in, err := body[finance.NewJournal](r)
 		if err != nil {
@@ -109,7 +112,11 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			return finance.PostDraft(s, company, finance.DraftVersion{ID: id, Version: in.Version}, in.Check)
+			draft := finance.DraftVersion{ID: id, Version: in.Version}
+			if in.Check {
+				return finance.CheckDraft(s, company, draft)
+			}
+			return finance.PostDraft(s, company, draft, false)
 		})))
 
 	mux.HandleFunc("GET /api/companies/{company}/journal-batches", a.inCompany(post, func(s *access.Session, company int32, _ *http.Request) (any, error) {

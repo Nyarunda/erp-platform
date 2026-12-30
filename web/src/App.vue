@@ -40,14 +40,14 @@ async function signOut() {
       <div v-if="opened" class="fixed inset-0 z-20 bg-black/50 lg:hidden" @click="opened = false"></div>
       <aside
         id="menu"
-        class="inset-y-0 left-0 z-30 h-dvh w-68 max-w-[85vw] shrink-0 border-r border-border bg-sidebar"
+        class="print:hidden! inset-y-0 left-0 z-30 h-dvh w-68 max-w-[85vw] shrink-0 border-r border-border bg-sidebar"
         :class="[opened ? 'fixed block' : 'hidden', hidden ? 'lg:hidden' : 'lg:sticky lg:top-0 lg:block']"
       >
         <MainMenu :busy="busy" @sign-out="signOut" />
       </aside>
     </template>
     <div class="flex min-w-0 flex-1 flex-col">
-      <header v-if="framed" class="flex min-h-12 items-center gap-2 border-b border-border px-2 sm:px-4">
+      <header v-if="framed" class="flex min-h-12 items-center gap-2 border-b border-border px-2 sm:px-4 print:hidden">
         <button type="button" class="button-icon lg:hidden" aria-label="Open the menu" aria-controls="menu" :aria-expanded="opened" @click="opened = true">
           <Menu class="size-4" aria-hidden="true" />
         </button>

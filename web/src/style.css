@@ -32,6 +32,13 @@
   color-scheme: dark;
 }
 
+/* Paper is white, also for someone who works in the dark colours. */
+@media print {
+  :root:root {
+    color-scheme: light;
+  }
+}
+
 @theme inline {
   --font-sans: 'Geist Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;

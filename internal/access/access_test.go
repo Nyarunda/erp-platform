@@ -233,6 +233,7 @@ func (p *person) fillFinance(value int32) {
 		INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
 		  SELECT tenant_id, company_id, dimension_id, account_id FROM dimensions d JOIN accounts a USING (tenant_id) WHERE d.code = 'BRANCH';
 		INSERT INTO journal_limits SELECT tenant_id, company_id, 1000 FROM companies;
+		INSERT INTO date_limits SELECT tenant_id, company_id, 'UTC' FROM companies;
 		INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
 		  SELECT tenant_id, company_id, '{}', user_id, user_id FROM companies JOIN users USING (tenant_id);
 		INSERT INTO journal_batches (tenant_id, company_id, name, created_by) SELECT tenant_id, company_id, 'Batch', min(user_id) FROM companies JOIN users USING (tenant_id) GROUP BY 1, 2;

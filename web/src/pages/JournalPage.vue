@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, Undo2 } from '@lucide/vue'
+import { Copy, Printer, Undo2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { call, type Entry, type Journal, type JournalRef } from '../api'
@@ -26,6 +26,8 @@ const valueOf = (e: Entry, dimension: string) => e.values.find((v) => v.dimensio
 const total = (side: 'debit' | 'credit') => money(sum((journal.value?.entries ?? []).map((e) => toUnits(e[side]) ?? 0n)))
 const amount = (text: string) => (toUnits(text) ? shown(text) : '')
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+const print = () => window.print()
 
 const load = async () => {
   journal.value = await call<Journal>('GET', `companies/${companyId.value}/journals/${route.params.id}`)
@@ -57,7 +59,7 @@ async function reverse(j: Journal) {
 </script>
 
 <template>
-  <RouterLink class="link" :to="{ path: '/journals', query: { company: companyId } }">All journals</RouterLink>
+  <RouterLink class="link print:hidden" :to="{ path: '/journals', query: { company: companyId } }">All journals</RouterLink>
   <ErrorNote :text="error" />
   <template v-if="journal">
     <div class="mt-3 flex flex-wrap items-start justify-between gap-3">
@@ -68,15 +70,16 @@ async function reverse(j: Journal) {
         </h1>
         <p class="hint">{{ company?.name }}. Posted {{ time.format(new Date(journal.postedAt)) }}<template v-if="journal.postedBy"> by {{ journal.postedBy }}</template>.</p>
       </div>
-      <div v-if="may('journals.post')" class="flex flex-wrap gap-2">
-        <RouterLink class="button-plain" :to="address('new', { copy: journal.id })"><Copy class="size-4" aria-hidden="true" />Copy</RouterLink>
+      <div class="flex flex-wrap gap-2 print:hidden">
+        <button type="button" class="button-plain" @click="print"><Printer class="size-4" aria-hidden="true" />Print</button>
+        <RouterLink v-if="may('journals.post')" class="button-plain" :to="address('new', { copy: journal.id })"><Copy class="size-4" aria-hidden="true" />Copy</RouterLink>
         <button v-if="mayReverse && !form" type="button" class="button-plain" @click="startReversal(journal)"><Undo2 class="size-4" aria-hidden="true" />Reverse</button>
       </div>
     </div>
     <p v-if="journal.reversedBy" class="mt-3">Reversed by <RouterLink class="link" :to="address(journal.reversedBy.id)">{{ journal.reversedBy.number }}</RouterLink>.</p>
     <p v-if="journal.reverses" class="mt-3">This reverses <RouterLink class="link" :to="address(journal.reverses.id)">{{ journal.reverses.number }}</RouterLink>.</p>
 
-    <form v-if="form" class="card mt-4 space-y-4" @submit.prevent="reverse(journal)">
+    <form v-if="form" class="card mt-4 space-y-4 print:hidden" @submit.prevent="reverse(journal)">
       <h2 class="section-title">Reverse {{ journal.number }}</h2>
       <p>This posts a new journal with the opposite amounts. {{ journal.number }} itself stays as it is.</p>
       <div class="grid gap-4 sm:grid-cols-[1fr_3fr]">
@@ -123,5 +126,8 @@ async function reverse(j: Journal) {
         </tbody>
       </table>
     </div>
+    <dl class="mt-16 hidden grid-cols-3 gap-8 break-inside-avoid print:grid">
+      <div v-for="who in ['Prepared by', 'Checked by', 'Approved by']" :key="who" class="border-t border-foreground pt-2"><dt>{{ who }}</dt><dd class="text-muted-foreground">Name, signature and date</dd></div>
+    </dl>
   </template>
 </template>

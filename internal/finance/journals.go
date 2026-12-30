@@ -225,6 +225,51 @@ func PostDraft(s *access.Session, companyID int32, draft DraftVersion, check boo
 	return JournalRef{}, trial.Rollback(s.Context())
 }
 
+// DraftCheck is what a check of a draft that can be posted still points out.
+type DraftCheck struct {
+	Warning string `json:"warning"`
+}
+
+// CheckDraft tries to post a draft, saves nothing, and warns when its reference was used before.
+func CheckDraft(s *access.Session, companyID int32, draft DraftVersion) (DraftCheck, error) {
+	list, err := listDrafts(s, companyID, &draft.ID)
+	if err != nil {
+		return DraftCheck{}, err
+	}
+	if len(list) == 0 {
+		return DraftCheck{}, errDraftChanged
+	}
+	if _, err := PostDraft(s, companyID, draft, true); err != nil {
+		return DraftCheck{}, err
+	}
+	used, err := FindReference(s, companyID, list[0].Reference)
+	if err != nil || used == nil {
+		return DraftCheck{}, err
+	}
+	return DraftCheck{fmt.Sprintf("%s has the same reference, %s. You can still post this one.", used.Number, list[0].Reference)}, nil
+}
+
+// UsedReference is an earlier journal with the same reference.
+type UsedReference struct {
+	JournalRef
+	Date string `json:"date"`
+}
+
+// FindReference returns the latest posted journal with this reference that the user may see and
+// that is not reversed, or nil.
+func FindReference(s *access.Session, companyID int32, reference string) (*UsedReference, error) {
+	reach, everything := s.Reach(access.SeeJournals, companyID)
+	found, err := queries(s).FindReference(s.Context(), financedb.FindReferenceParams{CompanyID: companyID,
+		Reference: strings.TrimSpace(reference), Reach: reach, Everything: everything})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &UsedReference{*journalRef(&found.BatchID, &found.SourceID), found.Day}, nil
+}
+
 func postJournal(s *access.Session, companyID int32, key string, in NewJournal) (JournalRef, error) {
 	if err := cleanJournal(&in.JournalText); err != nil {
 		return JournalRef{}, err

@@ -17,6 +17,7 @@ var postingRules = map[string]string{
 	"posting_two_lines":        "Enter at least two lines.",
 	"posting_balance":          "Debits and credits are not equal.",
 	"posting_no_period":        "No fiscal year has this date. Choose another date, or add the year on the Periods page.",
+	"posting_date_future":      "This date is after today, and your company does not allow that.",
 	"posting_period_future":    "The period of this date is not open yet.",
 	"posting_period_closed":    "The period of this date is closed.",
 	"posting_period_adjusting": "The period of this date takes only adjustments.",

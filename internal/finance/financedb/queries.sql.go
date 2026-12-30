@@ -465,6 +465,15 @@ func (q *Queries) DeleteJournalTemplate(ctx context.Context, arg DeleteJournalTe
 	return name, err
 }
 
+const deleteTimeZone = `-- name: DeleteTimeZone :exec
+DELETE FROM date_limits WHERE company_id = $1
+`
+
+func (q *Queries) DeleteTimeZone(ctx context.Context, companyID int32) error {
+	_, err := q.db.Exec(ctx, deleteTimeZone, companyID)
+	return err
+}
+
 const deleteValue = `-- name: DeleteValue :one
 DELETE FROM dimension_values WHERE value_id = $1 RETURNING code, name
 `
@@ -521,6 +530,42 @@ func (q *Queries) FindPeriod(ctx context.Context, arg FindPeriodParams) (string,
 	return status, err
 }
 
+const findReference = `-- name: FindReference :one
+SELECT b.batch_id, b.source_id, to_char(b.posting_date, 'YYYY-MM-DD') AS day FROM gl_batches b
+WHERE b.company_id = $1 AND b.source_type = 'journal' AND b.reference <> '' AND lower(b.reference) = lower($2)
+  AND b.reverses_batch_id IS NULL
+  AND NOT EXISTS (SELECT FROM gl_batches r WHERE r.tenant_id = b.tenant_id AND r.company_id = b.company_id AND r.reverses_batch_id = b.batch_id)
+  AND ($3::boolean OR EXISTS (SELECT FROM gl_entries e JOIN dimension_set_entries s USING (tenant_id, dimension_set_id)
+    WHERE e.tenant_id = b.tenant_id AND e.company_id = b.company_id AND e.batch_id = b.batch_id AND s.value_id = ANY ($4::int[])))
+ORDER BY b.batch_id DESC LIMIT 1
+`
+
+type FindReferenceParams struct {
+	CompanyID  int32
+	Reference  string
+	Everything bool
+	Reach      []int32
+}
+
+type FindReferenceRow struct {
+	BatchID  int64
+	SourceID string
+	Day      string
+}
+
+// The latest journal with this reference that still counts, if a line of it is within the user's reach.
+func (q *Queries) FindReference(ctx context.Context, arg FindReferenceParams) (FindReferenceRow, error) {
+	row := q.db.QueryRow(ctx, findReference,
+		arg.CompanyID,
+		arg.Reference,
+		arg.Everything,
+		arg.Reach,
+	)
+	var i FindReferenceRow
+	err := row.Scan(&i.BatchID, &i.SourceID, &i.Day)
+	return i, err
+}
+
 const getBalancing = `-- name: GetBalancing :one
 SELECT dimension_id, clearing_account_id FROM balancing_dimensions WHERE company_id = $1
 `
@@ -575,6 +620,17 @@ func (q *Queries) GetJournalNumber(ctx context.Context, arg GetJournalNumberPara
 	return source_id, err
 }
 
+const getTimeZone = `-- name: GetTimeZone :one
+SELECT time_zone FROM date_limits WHERE company_id = $1
+`
+
+func (q *Queries) GetTimeZone(ctx context.Context, companyID int32) (string, error) {
+	row := q.db.QueryRow(ctx, getTimeZone, companyID)
+	var time_zone string
+	err := row.Scan(&time_zone)
+	return time_zone, err
+}
+
 const hasPostings = `-- name: HasPostings :one
 SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = $1)::boolean
 `
@@ -601,6 +657,17 @@ func (q *Queries) IsPostedNow(ctx context.Context, arg IsPostedNowParams) (bool,
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const isTimeZone = `-- name: IsTimeZone :one
+SELECT is_time_zone($1)
+`
+
+func (q *Queries) IsTimeZone(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, isTimeZone, name)
+	var is_time_zone bool
+	err := row.Scan(&is_time_zone)
+	return is_time_zone, err
 }
 
 const limitPosting = `-- name: LimitPosting :exec
@@ -1440,6 +1507,21 @@ func (q *Queries) SetPeriodStatus(ctx context.Context, arg SetPeriodStatusParams
 		arg.Status,
 		arg.Reason,
 	)
+	return err
+}
+
+const setTimeZone = `-- name: SetTimeZone :exec
+INSERT INTO date_limits (tenant_id, company_id, time_zone) VALUES (current_tenant_id(), $1, $2)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET time_zone = excluded.time_zone
+`
+
+type SetTimeZoneParams struct {
+	CompanyID int32
+	TimeZone  string
+}
+
+func (q *Queries) SetTimeZone(ctx context.Context, arg SetTimeZoneParams) error {
+	_, err := q.db.Exec(ctx, setTimeZone, arg.CompanyID, arg.TimeZone)
 	return err
 }
 

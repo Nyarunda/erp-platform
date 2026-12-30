@@ -65,3 +65,9 @@ test('a message appears when something is saved, and goes away', async () => {
   await vi.advanceTimersByTimeAsync(7_000)
   expect(page.text()).not.toContain('Shop saved')
 })
+
+test('a text that the work gives back is a warning, not a problem', async () => {
+  const progress = useProgress()
+  const result = await progress.runAll('Checking', [1, 2], name, async (n) => (n === 2 ? 'Used before' : undefined))
+  expect(result).toEqual({ done: 2, problems: [{ name: 'Item 2', text: 'Used before', warning: true }] })
+})
