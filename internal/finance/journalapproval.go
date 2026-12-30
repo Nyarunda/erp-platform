@@ -1,9 +1,10 @@
 package finance
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -68,19 +69,44 @@ func freeDraft(s *access.Session, companyID, id int32, changes bool) error {
 	return approval.Free(s, journalKind, companyID, fmt.Sprint(id), changes)
 }
 
+// sameText compares what a user saved before with the new content. Writing 100 as 100.00 is no change.
 func sameText(old JournalText, content []byte) bool {
-	text, err := draftContent(old)
-	return err == nil && bytes.Equal(text, content)
+	var text JournalText
+	if err := json.Unmarshal(content, &text); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(plainText(old), plainText(text))
+}
+
+func plainText(t JournalText) JournalText {
+	t.Reference, t.Description = strings.TrimSpace(t.Reference), strings.TrimSpace(t.Description)
+	lines := []JournalLine{}
+	for _, l := range t.Lines {
+		for _, amount := range []*string{&l.Debit, &l.Credit, &l.CurrencyAmount} {
+			if number, err := decimal.NewFromString(strings.TrimSpace(*amount)); err == nil {
+				*amount = number.String()
+			}
+		}
+		l.ValueIDs = append([]int32{}, l.ValueIDs...)
+		slices.Sort(l.ValueIDs)
+		lines = append(lines, l)
+	}
+	t.Lines = lines
+	return t
+}
+
+// posted is a line as it is in the ledger. An approval counts for exactly these lines.
+type posted struct {
+	AccountID              int32
+	Note                   string
+	Debit, Credit, Foreign decimal.Decimal
+	ValueIDs               []int32
 }
 
 // journalDocument describes a journal for the approval engine. It takes the lines as they are in the
 // ledger, with the default values that posting filled in, so that these count for the rules too.
 func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJournal) (approval.Document, error) {
-	content, err := json.Marshal(in.JournalText)
-	if err != nil {
-		return approval.Document{}, err
-	}
-	d := approval.Document{Kind: journalKind, CompanyID: companyID, Title: in.Description, Content: content,
+	d := approval.Document{Kind: journalKind, CompanyID: companyID, Title: in.Description,
 		Picture: approval.Picture{Facts: []approval.Fact{{Label: "Date", Value: in.Date}, {Label: "Reference", Value: in.Reference}},
 			Columns: []approval.Column{{Name: "Account"}, {Name: "Note"}, {Name: "Dimensions"}, {Name: "Debit", Number: true}, {Name: "Credit", Number: true}}}}
 	if in.Draft != nil {
@@ -90,11 +116,18 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 	if err != nil {
 		return d, err
 	}
+	content := []posted{}
 	for _, l := range lines {
+		values := slices.Clone(l.ValueIds)
+		slices.Sort(values)
+		content = append(content, posted{l.AccountID, l.Note, l.Debit, l.Credit, l.AccountAmount, values})
 		d.Places = append(d.Places, l.ValueIds)
 		if !l.IsAutomatic {
 			d.Amount = d.Amount.Add(l.Debit)
 		}
+	}
+	if d.Content, err = json.Marshal([]any{in.Date, in.Reference, in.Description, content}); err != nil {
+		return d, err
 	}
 	shown, err := entries(s, companyID, batchID, access.PostJournals)
 	if err != nil {
@@ -114,6 +147,9 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 		note := e.Note
 		if e.Automatic {
 			note = "Added so that each part balances"
+		}
+		if !e.CurrencyAmount.Equal(e.Debit.Sub(e.Credit)) {
+			note = strings.TrimSpace(note + " (" + e.Currency + " " + e.CurrencyAmount.String() + ")")
 		}
 		d.Picture.Rows = append(d.Picture.Rows, []string{e.Account, note, strings.Join(values, ", "), side(e.Debit), side(e.Credit)})
 	}

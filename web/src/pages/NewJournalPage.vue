@@ -6,6 +6,7 @@ import {
   call, type Account, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine, type JournalRef,
   type JournalTemplate, type JournalText, type PostingRules,
 } from '../api'
+import { approvalStatuses } from '../approvals'
 import AccountInput from '../components/AccountInput.vue'
 import ErrorNote from '../components/ErrorNote.vue'
 import { emptyLine, isEmpty, money, net, newKey, plain, ruleFor, sum, today, toUnits } from '../journals'
@@ -36,7 +37,13 @@ const lineOf = (l: JournalLine): Line => ({
 })
 
 const form = ref<Omit<JournalText, 'lines'> & { lines: Line[] }>()
-const draft = ref<{ id: number; version: number }>()
+const draft = ref<Pick<Draft, 'id' | 'version' | 'approval'>>()
+/** A draft that waits for approval cannot change. */
+const locked = computed(() => draft.value?.approval?.status === 'waiting')
+/** Whether some journals of this company need approval. */
+const approval = ref(false)
+/** The message to the approvers, while its form is open. */
+const note = ref<string>()
 const batches = ref<JournalBatch[]>([])
 const batchId = ref<number | null>(null)
 const templates = ref<JournalTemplate[]>([])
@@ -54,13 +61,14 @@ const choices = computed(() => accounts.value.filter((a) => !a.group && !a.contr
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, y, r, b, t] = await Promise.all([
+  const [a, d, y, r, b, t, s] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<FiscalYear[]>('GET', `${from}/years`),
     call<PostingRules>('GET', `${from}/posting-rules`),
     call<JournalBatch[]>('GET', `${from}/journal-batches`),
     call<JournalTemplate[]>('GET', `${from}/journal-templates`),
+    call<{ on: boolean }>('GET', `${from}/journal-approval`),
   ])
   accounts.value = a
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
@@ -69,6 +77,7 @@ void run(async () => {
   batches.value = b
   batchId.value = b.find((one) => one.id === Number(route.query.batch))?.id ?? null
   templates.value = t
+  approval.value = s.on
   form.value = await start(from)
 })
 
@@ -77,7 +86,7 @@ async function start(from: string) {
   if (route.query.draft) {
     const found = (await call<Draft[]>('GET', `${from}/journal-drafts`)).find((d) => d.id === Number(route.query.draft))
     if (found) {
-      draft.value = { id: found.id, version: found.version }
+      draft.value = { id: found.id, version: found.version, approval: found.approval }
       batchId.value = found.batchId
       return { date: found.date, reference: found.reference, description: found.description, lines: found.lines.map(lineOf) }
     }
@@ -195,18 +204,37 @@ const text = (f: NonNullable<typeof form.value>): JournalText => ({
   lines: f.lines.map(({ row: _, ...l }) => ({ ...l, debit: plain(l.debit), credit: plain(l.credit), currencyAmount: plain(l.currencyAmount) })),
 })
 
-const save = (f: NonNullable<typeof form.value>) =>
-  run(async () => {
-    const body = { ...text(f), batchId: batchId.value }
-    const address = `companies/${companyId.value}/journal-drafts`
-    if (draft.value) {
-      await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
-      draft.value.version++
-    } else {
-      draft.value = await call<{ id: number; version: number }>('POST', address, body)
-      await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
-    }
-  }, 'Draft saved. It is not posted yet')
+async function saveDraft(f: NonNullable<typeof form.value>) {
+  const body = { ...text(f), batchId: batchId.value }
+  const address = `companies/${companyId.value}/journal-drafts`
+  if (draft.value) {
+    await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
+    draft.value.version++
+  } else {
+    draft.value = { ...(await call<{ id: number; version: number }>('POST', address, body)), approval: null }
+    await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
+  }
+  // Another content ends an approval, so ask how it stands now.
+  if (draft.value.approval) {
+    draft.value.approval = (await call<Draft[]>('GET', address)).find((d) => d.id === draft.value?.id)?.approval ?? null
+  }
+}
+const save = (f: NonNullable<typeof form.value>) => run(() => saveDraft(f), 'Draft saved. It is not posted yet')
+
+/** Saves the journal as a draft and asks for approval of it. */
+async function send(f: NonNullable<typeof form.value>) {
+  f.lines = f.lines.filter((l) => !isEmpty(l))
+  let request = 0
+  const sent = await run(async () => {
+    await saveDraft(f)
+    const address = `companies/${companyId.value}/journal-drafts/${draft.value!.id}/send`
+    request = (await call<{ requestId: number }>('POST', address, { version: draft.value!.version, note: note.value ?? '' })).requestId
+  })
+  if (!sent) return
+  note.value = undefined
+  toasts.show(request ? 'Sent for approval' : 'This journal needs no approval. You can post it')
+  if (request) await router.push(`/approvals/${request}`)
+}
 
 const saveTemplate = (f: NonNullable<typeof form.value>, as: { id: number; name: string }) =>
   run(async () => {
@@ -239,13 +267,16 @@ async function post(f: NonNullable<typeof form.value>) {
   <form v-if="form" class="mt-3" @submit.prevent="post(form)">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 class="page-title">New journal <span class="badge ml-1 align-middle">{{ draft ? 'Draft' : 'Not saved' }}</span></h1>
+        <h1 class="page-title">New journal <span class="badge ml-1 align-middle">{{ draft ? 'Draft' : 'Not saved' }}</span>
+          <RouterLink v-if="draft?.approval && draft.approval.status !== 'withdrawn'" class="badge ml-1 align-middle" :class="approvalStatuses[draft.approval.status]?.badge" :to="`/approvals/${draft.approval.requestId}`">{{ approvalStatuses[draft.approval.status]?.name }}</RouterLink>
+        </h1>
         <p class="hint">{{ company?.name }}, in {{ company?.currency }}. It gets its number when you post it.</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button v-if="may('posting.manage') && !naming" type="button" class="button-plain" :disabled="busy" @click="nameTemplate">Save as template</button>
-        <button type="button" class="button-plain" :disabled="busy" @click="save(form)">Save draft</button>
-        <button class="button" :disabled="busy || !ready"><Check class="size-4" aria-hidden="true" />Post journal</button>
+        <button type="button" class="button-plain" :disabled="busy || locked" @click="save(form)">Save draft</button>
+        <button v-if="approval && !locked && draft?.approval?.status !== 'approved' && note === undefined" type="button" class="button-plain" :disabled="busy || !ready" @click="note = ''">Send for approval</button>
+        <button class="button" :disabled="busy || !ready || locked"><Check class="size-4" aria-hidden="true" />Post journal</button>
       </div>
     </div>
     <ErrorNote :text="error" />
@@ -258,7 +289,13 @@ async function post(f: NonNullable<typeof form.value>) {
       <button type="button" class="button" :disabled="busy || !naming.name.trim()" @click="saveTemplate(form, naming)">Save template</button>
       <button type="button" class="button-plain" @click="naming = undefined">Cancel</button>
     </div>
-    <div v-if="templates.length || batches.length" class="card mt-3 grid gap-4 sm:grid-cols-2">
+    <div v-if="note !== undefined" class="card mt-3 flex flex-wrap items-end gap-3">
+      <label class="label w-full max-w-lg">Message for the approvers, if you like <input v-model="note" class="input" name="note" maxlength="500" /></label>
+      <button type="button" class="button" :disabled="busy || !ready" @click="send(form)">Send</button>
+      <button type="button" class="button-plain" @click="note = undefined">Cancel</button>
+    </div>
+    <p v-if="locked" class="card mt-3">This journal waits for approval, so it cannot change now. To change it, <RouterLink class="link" :to="`/approvals/${draft!.approval!.requestId}`">open the request</RouterLink> and withdraw it.</p>
+    <div v-if="templates.length || batches.length" :inert="locked" class="card mt-3 grid gap-4 sm:grid-cols-2">
       <label v-if="templates.length" class="label">
         Start from
         <select v-model="templateId" class="input" name="template" @change="useTemplate">
@@ -278,7 +315,7 @@ async function post(f: NonNullable<typeof form.value>) {
     </div>
 
     <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
-      <div class="min-w-0 space-y-4">
+      <div class="min-w-0 space-y-4" :inert="locked">
         <div class="card grid gap-4 sm:grid-cols-[1fr_1fr_2fr]">
           <label class="label">Date <input v-model="form.date" type="date" class="input" name="date" required /></label>
           <label class="label">Reference <input v-model="form.reference" class="input" name="reference" maxlength="100" /></label>

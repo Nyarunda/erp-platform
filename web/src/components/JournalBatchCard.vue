@@ -6,8 +6,8 @@ import { useProgress } from '../stores/progress'
 import DraftTable from './DraftTable.vue'
 import RowActions from './RowActions.vue'
 
-const props = defineProps<{ batch: JournalBatch; drafts: Draft[]; companyId: number; currency?: string; busy: boolean }>()
-const emit = defineEmits<{ rename: [name: string]; remove: []; removeDraft: [draft: Draft]; posted: [count: number] }>()
+const props = defineProps<{ batch: JournalBatch; drafts: Draft[]; companyId: number; currency?: string; busy: boolean; approval: boolean }>()
+const emit = defineEmits<{ rename: [name: string]; remove: []; removeDraft: [draft: Draft]; posted: [count: number]; sent: [count: number] }>()
 
 const progress = useProgress()
 const asking = ref(false)
@@ -25,6 +25,22 @@ async function work(check: boolean) {
     (d) => call('POST', `companies/${props.companyId}/journal-drafts/${d.id}/post`, { version: d.version, check }),
   )
   if (!check) emit('posted', done - problems.length)
+}
+
+/** Drafts that wait or are approved already are not sent again. */
+const toSend = computed(() => props.drafts.filter((d) => !['waiting', 'approved'].includes(d.approval?.status ?? '')))
+async function send() {
+  let requests = 0
+  await progress.runAll(
+    `Sending ${props.batch.name}`,
+    toSend.value.toSorted((a, b) => a.id - b.id),
+    (d) => `${draftName(d)}, ${draftTotal(d)}`,
+    async (d) => {
+      const { requestId } = await call<{ requestId: number }>('POST', `companies/${props.companyId}/journal-drafts/${d.id}/send`, { version: d.version, note: '' })
+      if (requestId) requests++
+    },
+  )
+  emit('sent', requests)
 }
 
 function rename() {
@@ -54,6 +70,7 @@ function rename() {
         <RouterLink class="button-plain button-small" :to="{ path: '/journals/new', query: { company: companyId, batch: batch.id } }">Add journal</RouterLink>
         <template v-if="drafts.length">
           <button type="button" class="button-plain button-small" :disabled="busy" @click="work(true)">Check</button>
+          <button v-if="approval && toSend.length" type="button" class="button-plain button-small" :disabled="busy" @click="send">Send for approval</button>
           <button type="button" class="button button-small" :disabled="busy" @click="asking = true">Post all</button>
         </template>
         <RowActions :name="`batch ${batch.name}`" :busy="busy" @change="name = batch.name" @remove="emit('remove')" />

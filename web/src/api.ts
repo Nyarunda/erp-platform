@@ -188,6 +188,8 @@ export interface Draft extends NewDraft {
   version: number
   savedAt: string
   savedBy: string
+  /** The newest request for approval, if it was ever sent. */
+  approval: { requestId: number; status: string } | null
 }
 
 export interface JournalRef {
@@ -249,4 +251,113 @@ export interface Activity {
   user: string | null
   action: string
   detail: string
+}
+
+export interface Named {
+  id: number
+  name: string
+}
+
+/** Limits an approval flow or a step to some documents. An empty one always fits. */
+export interface Conditions {
+  amountFrom: string | null
+  amountBelow: string | null
+  valueId: number | null
+  senderRoleId: number | null
+}
+
+/** A user, a role, or the manager of the sender when both are empty. */
+export interface Approver {
+  userId: number | null
+  roleId: number | null
+  /** Joins when the step has waited this many days. */
+  afterDays: number
+}
+
+export interface FlowStep extends Conditions {
+  name: string
+  needed: number
+  remindDays: number | null
+  approvers: Approver[]
+}
+
+export interface Flow extends Conditions {
+  id: number
+  kind: string
+  name: string
+  active: boolean
+  allowOwn: boolean
+  /** Empty means all companies. */
+  companyId: number | null
+  steps: FlowStep[]
+}
+
+export interface ApprovalSetup {
+  kinds: { code: string; name: string }[]
+  flows: Flow[]
+  users: (Named & { active: boolean; managerId: number | null })[]
+  roles: Named[]
+}
+
+export interface Approval {
+  id: number
+  kind: string
+  kindName: string
+  companyId: number
+  company: string
+  /** The number of the document in its own part of the system. */
+  document: string
+  title: string
+  amount: string
+  currency: string
+  note: string
+  flow: string
+  sender: string
+  sentAt: string
+  status: string
+  /** The step that waits, or the last one. The first is 1. */
+  step: number
+  stepSince: string
+  endedAt: string | null
+  /** The number of the finished document. */
+  result: string
+  steps: ApprovalStep[]
+  mayAnswer: boolean
+  /** The user you answer for, if it is not for yourself. */
+  answersFor: string
+  mayWithdraw: boolean
+  mayAdd: boolean
+  /** Nobody can answer it now. */
+  stuck: boolean
+  /** Empty in a list. */
+  picture: { facts: { label: string; value: string }[]; columns: { name: string; number: boolean }[]; rows: string[][] } | null
+}
+
+export interface ApprovalStep {
+  name: string
+  needed: number
+  remindDays: number | null
+  approvers: { name: string; role: boolean; afterDays: number }[]
+  answers: { user: string; for: string; approved: boolean; comment: string; at: string }[]
+  passes: { from: string; to: string; reason: string; at: string }[]
+}
+
+export interface Absence {
+  id: number
+  userId: number
+  user: string
+  substituteId: number
+  substitute: string
+  startsAt: string
+  endsAt: string
+}
+
+export interface Notification {
+  id: number
+  at: string
+  title: string
+  detail: string
+  /** A page of this system. */
+  link: string
+  read: boolean
 }

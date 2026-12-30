@@ -12,7 +12,7 @@ export const answers: Record<string, Answer | ((body: unknown) => Answer)> = {}
 export const sent: { address: string; body: unknown }[] = []
 
 const everything = [
-  'accounts.manage', 'accounts.view', 'activity.view', 'companies.manage', 'dimensions.manage',
+  'accounts.manage', 'accounts.view', 'activity.view', 'approvals.manage', 'approvals.view', 'companies.manage', 'dimensions.manage',
   'journals.adjust', 'journals.post', 'journals.view', 'periods.manage', 'periods.reopen', 'periods.view', 'posting.manage', 'roles.manage', 'users.manage',
 ]
 export const me: Me = {
@@ -36,6 +36,7 @@ beforeEach(() => {
   sent.length = 0
   for (const address of Object.keys(answers)) delete answers[address]
   answers['GET me'] = { body: me }
+  answers['GET notifications/unread'] = { body: { unread: 0 } }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {

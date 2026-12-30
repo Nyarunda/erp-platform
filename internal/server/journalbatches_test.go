@@ -274,19 +274,26 @@ func TestJournalNeedsApproval(t *testing.T) {
 		t.Errorf("no draft shows its approval: %+v", got)
 	}
 
+	// Writing the same amount in another way is no change.
+	change.Lines = []finance.JournalLine{line(s.rent, "100.00", "", s.nairobi), line(s.bank, "", "100.0")}
+	s.save("PUT", address, change)
+	draft.Version, change.Version = 2, 2
+	if got := ben.read(sent.RequestID); got.Status != "approved" {
+		t.Errorf("after saving the same journal the request is %s", got.Status)
+	}
 	// Another amount needs another approval, whether the draft is changed or posted with other lines.
 	other := s.journal(line(s.rent, "900", "", s.nairobi), line(s.bank, "", "900"))
 	other.Draft = &draft
 	s.refused("POST", s.path+"/journals", other, 422, "approv")
 	change.Lines = []finance.JournalLine{line(s.rent, "900", "", s.nairobi), line(s.bank, "", "900")}
 	s.save("PUT", address, change)
-	s.refused("POST", s.postOf(draft), tryDraft{Version: 2}, 422, "approv")
-	draft.Version = 2
+	s.refused("POST", s.postOf(draft), tryDraft{Version: 3}, 422, "approv")
+	draft.Version = 3
 	request := s.sendDraft(draft).RequestID
 	ben.approve(request, 1)
 	var first, again finance.JournalRef
-	s.send("POST", s.postOf(draft), tryDraft{Version: 2}, &first)
-	s.send("POST", s.postOf(draft), tryDraft{Version: 2}, &again)
+	s.send("POST", s.postOf(draft), tryDraft{Version: 3}, &first)
+	s.send("POST", s.postOf(draft), tryDraft{Version: 3}, &again)
 	if first.Number != "JV-00002" || first != again {
 		t.Errorf("got %+v and %+v", first, again)
 	}
