@@ -51,13 +51,13 @@ All four apply to the whole organisation, so a role that holds one is given for 
 - Limits by branch or other dimension values: item 3 creates them and adds the limit
 - Sending email, single sign-on, passkeys and recovery codes
 - A screen for our own staff to manage organisations
-- Suspending or deleting an organisation, or a separate database for one client
+- Suspending or deleting an organisation
 - Limits on posting, payments and exports: they come with those features
 - HTTPS setup and hosting: the installer feature
 
 ## Decided
 
-The owner chose shared tables with row security on 30 December 2026. A client who needs an own database gets a separate copy of the system with the same tables.
+The owner first chose shared tables, and later on 30 December 2026 an own database for each client. [Own databases](../own-databases/requirements.md) replaces the shared tables. Everything else here still holds.
 
 ## Open questions
 

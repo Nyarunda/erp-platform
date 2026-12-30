@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/nyarunda/erp-platform/internal/access/accessdb"
+	"github.com/nyarunda/erp-platform/internal/database"
 )
 
 const (
@@ -149,10 +150,13 @@ func (s *Service) SignOut(ctx context.Context, token string) error {
 		return session.record("sign_out", "")
 	})
 	if errors.Is(err, errSignedOut) {
-		return inTenant(ctx, s.db, tenantID, func(sc *scope) error {
+		err = inTenant(ctx, s.db, tenantID, func(sc *scope) error {
 			_, err := sc.q.DeleteSession(ctx, hash)
 			return err
 		})
+	}
+	if errors.Is(err, database.ErrNoTenant) {
+		return nil
 	}
 	return err
 }
@@ -229,7 +233,7 @@ func (s *Service) withSetupLink(ctx context.Context, token string, work func(*sc
 	if !ok {
 		return errSetupLink
 	}
-	return inTenant(ctx, s.db, tenantID, func(sc *scope) error {
+	err := inTenant(ctx, s.db, tenantID, func(sc *scope) error {
 		user, err := sc.q.UserBySetupToken(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errSetupLink
@@ -243,6 +247,10 @@ func (s *Service) withSetupLink(ctx context.Context, token string, work func(*sc
 		}
 		return work(sc, tenant, user)
 	})
+	if errors.Is(err, database.ErrNoTenant) {
+		return errSetupLink
+	}
+	return err
 }
 
 // issueLink makes a new set-up link and ends the user's old password, authenticator and sessions.

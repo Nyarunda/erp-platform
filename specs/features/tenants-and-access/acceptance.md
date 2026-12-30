@@ -2,7 +2,7 @@
 
 | No. | Given | When | Then | Checked by |
 | --- | --- | --- | --- | --- |
-| 1 | An empty system | An organisation is created on the server | It has an administrator with a one-time link; the server's own database role cannot do this | `TestServerRoleCannotCreateTenants`, user script 1 |
+| 1 | An empty system | An organisation is created on the server | It has an administrator with a one-time link; the server's own database role cannot do this | `TestCreateTenant`, user script 1 |
 | 2 | A set-up link | The user chooses a password and connects an app | They are signed in, and the link stops working. Weak passwords, wrong codes and old links are refused | `TestSetupLink`, `access.test.ts`, user script 1 |
 | 3 | A user with a password and an app | They sign in with all four details | A session starts | `TestSignIn`, `TestCodesFollowTheStandard`, user script 2 |
 | 4 | A wrong organisation, email, password or code | Someone tries to sign in | The answer is the same each time | `TestWrongDetailsGiveOneAnswer` |

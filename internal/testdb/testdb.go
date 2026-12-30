@@ -21,9 +21,60 @@ type URLs struct {
 	Admin, Owner, App string
 }
 
-// New creates a migrated database and removes it when the test ends.
-// It fails, and does not skip, when there is no PostgreSQL to test against.
+// New creates one client's database, migrated but without a tenant, and removes it when the test
+// ends. It fails, and does not skip, when there is no PostgreSQL to test against.
 func New(t testing.TB) URLs {
+	t.Helper()
+	urls := empty(t)
+	if _, err := database.Migrate(context.Background(), urls.Owner, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	return urls
+}
+
+// NewSystem creates a directory without clients. access.CreateTenant adds a client with its own
+// database. All of them are removed when the test ends.
+func NewSystem(t testing.TB) URLs {
+	t.Helper()
+	urls := empty(t)
+	if err := database.MigrateAll(context.Background(), urls.Owner); err != nil {
+		t.Fatal(err)
+	}
+	return urls
+}
+
+// OpenSystem connects to the directory and its clients as the application role.
+func OpenSystem(t testing.TB, urls URLs) *database.Clients {
+	t.Helper()
+	c, err := database.OpenClients(context.Background(), urls.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}
+
+// ClientOf returns the connections to the database of one client of a system.
+func ClientOf(t testing.TB, system URLs, code string) URLs {
+	t.Helper()
+	clients, err := database.ListClients(context.Background(), system.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range clients {
+		if c.Code == code && c.Ready {
+			return URLs{
+				Admin: connection(t, system.Admin, c.Database, ""),
+				Owner: connection(t, system.Admin, c.Database, "erp_owner"),
+				App:   connection(t, system.Admin, c.Database, "erp_app"),
+			}
+		}
+	}
+	t.Fatalf("there is no client %s", code)
+	return URLs{}
+}
+
+func empty(t testing.TB) URLs {
 	t.Helper()
 	admin := os.Getenv("ERP_TEST_DATABASE_URL")
 	if admin == "" {
@@ -34,17 +85,34 @@ func New(t testing.TB) URLs {
 	// Packages are tested side by side, so only one may create the roles at a time.
 	run(t, admin, "SELECT pg_advisory_lock(7301)", dev.Roles, "SELECT pg_advisory_unlock(7301)")
 	run(t, admin, "CREATE DATABASE "+name+" OWNER erp_owner")
-	t.Cleanup(func() { run(t, admin, "DROP DATABASE "+name+" WITH (FORCE)") })
+	t.Cleanup(func() { drop(t, admin, name) })
 
-	urls := URLs{
+	return URLs{
 		Admin: connection(t, admin, name, ""),
 		Owner: connection(t, admin, name, "erp_owner"),
 		App:   connection(t, admin, name, "erp_app"),
 	}
-	if _, err := database.Migrate(context.Background(), urls.Owner, db.Migrations()); err != nil {
+}
+
+// drop removes the database and those of its clients, whose names start with its own.
+func drop(t testing.TB, admin, name string) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return urls
+	defer conn.Close(ctx)
+	rows, _ := conn.Query(ctx, "SELECT datname::text FROM pg_database WHERE starts_with(datname, $1)", name)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range names {
+		if _, err := conn.Exec(ctx, "DROP DATABASE "+one+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 // Open connects as the application role, with at most maxConns shared connections.
