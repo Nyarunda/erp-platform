@@ -53,6 +53,8 @@ The setup screens for each area are part of its feature. So is its [period lock]
 
 ### Item 7: report engine and common statements
 
+Being built now. See the [handover note](../docs/handover.md#where-it-stands).
+
 Done when:
 
 1. Finance staff copy a standard statement, change its rows and columns on screen, and use it, with no code.
