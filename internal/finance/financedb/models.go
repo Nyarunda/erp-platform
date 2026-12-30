@@ -39,6 +39,20 @@ type AccountCategory struct {
 	Ifrs18Class   *string
 }
 
+type AccountRule struct {
+	TenantID       int32
+	CompanyID      int32
+	RuleID         int32
+	Role           string
+	Document       *string
+	GroupID        *int32
+	ItemCategoryID *int32
+	ValueID        *int32
+	Priority       int16
+	AccountID      int32
+	AccountIsGroup bool
+}
+
 type Activity struct {
 	TenantID   int32
 	ActivityID int64
@@ -208,6 +222,7 @@ type DimensionRule struct {
 	Rule         string
 	ValueID      *int32
 	ValueIsGroup *bool
+	Document     *string
 }
 
 type DimensionSet struct {
@@ -302,6 +317,15 @@ type GlEntry struct {
 	IsAutomatic    bool
 	AccountIsGroup bool
 	SubAccountID   *int32
+}
+
+type ItemCategory struct {
+	TenantID       int32
+	ItemCategoryID int32
+	Code           string
+	Name           string
+	TaxGroupID     *int32
+	TaxGroupKind   string
 }
 
 type JournalBatch struct {
@@ -437,6 +461,8 @@ type SubAccount struct {
 	Code         string
 	Name         string
 	IsActive     bool
+	TaxGroupID   *int32
+	TaxGroupKind string
 }
 
 type Substitute struct {
@@ -446,6 +472,74 @@ type Substitute struct {
 	SubstituteID int32
 	StartsAt     pgtype.Timestamptz
 	EndsAt       pgtype.Timestamptz
+}
+
+type TaxCode struct {
+	TenantID        int32
+	CompanyID       int32
+	TaxCodeID       int32
+	Code            string
+	Name            string
+	Kind            string
+	OutputAccountID *int32
+	InputAccountID  *int32
+	IsActive        bool
+	AccountType     string
+}
+
+type TaxEntry struct {
+	TenantID       int32
+	CompanyID      int32
+	BatchID        int64
+	EntryNo        int32
+	LineNo         int32
+	TaxLineNo      *int32
+	TaxCodeID      int32
+	Kind           string
+	Direction      string
+	TaxDate        pgtype.Date
+	ValidFrom      pgtype.Date
+	Rate           decimal.NullDecimal
+	Recoverable    decimal.NullDecimal
+	Base           decimal.Decimal
+	Amount         decimal.Decimal
+	NotRecoverable decimal.Decimal
+}
+
+type TaxGroup struct {
+	TenantID   int32
+	TaxGroupID int32
+	Kind       string
+	Code       string
+	Name       string
+}
+
+type TaxRate struct {
+	TenantID    int32
+	CompanyID   int32
+	TaxCodeID   int32
+	ValidFrom   pgtype.Date
+	Rate        decimal.Decimal
+	Recoverable decimal.Decimal
+}
+
+type TaxRule struct {
+	TenantID     int32
+	CompanyID    int32
+	RuleID       int32
+	Side         string
+	PartyGroupID *int32
+	ItemGroupID  *int32
+	Priority     int16
+	TaxCodeID    *int32
+	PartyKind    string
+	ItemKind     string
+}
+
+type TaxSetting struct {
+	TenantID  int32
+	CompanyID int32
+	Rounding  string
 }
 
 type Tenant struct {

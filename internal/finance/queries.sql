@@ -221,14 +221,14 @@ SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = @company_id)::boolean;
 SELECT (posted_xid = pg_current_xact_id())::boolean FROM gl_batches WHERE company_id = @company_id AND batch_id = @batch_id;
 
 -- name: ListDimensionRules :many
-SELECT rule_id, account_id, dimension_id, rule, value_id FROM dimension_rules WHERE company_id = @company_id ORDER BY rule_id;
+SELECT rule_id, account_id, dimension_id, rule, value_id, document FROM dimension_rules WHERE company_id = @company_id ORDER BY rule_id;
 
 -- name: AddDimensionRule :exec
-INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id)
-VALUES (current_tenant_id(), @company_id, @account_id, @dimension_id, @rule, @value_id);
+INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id, document)
+VALUES (current_tenant_id(), @company_id, @account_id, @dimension_id, @rule, @value_id, @document);
 
 -- name: UpdateDimensionRule :execrows
-UPDATE dimension_rules SET account_id = @account_id, dimension_id = @dimension_id, rule = @rule, value_id = @value_id
+UPDATE dimension_rules SET account_id = @account_id, dimension_id = @dimension_id, rule = @rule, value_id = @value_id, document = @document
 WHERE company_id = @company_id AND rule_id = @rule_id;
 
 -- name: DeleteDimensionRule :one
@@ -390,7 +390,7 @@ FROM accounts a WHERE g.company_id = @company_id AND g.group_id = @group_id AND 
 DELETE FROM posting_groups WHERE company_id = @company_id AND group_id = @group_id RETURNING sub_type, name;
 
 -- name: ListSubAccounts :many
-SELECT sub_account_id, sub_type, group_id, code, name, is_active FROM sub_accounts WHERE company_id = @company_id ORDER BY sub_type, code;
+SELECT sub_account_id, sub_type, group_id, code, name, is_active, tax_group_id FROM sub_accounts WHERE company_id = @company_id ORDER BY sub_type, code;
 
 -- name: FindSubAccounts :many
 -- With the currency of the account that each posts to.
@@ -404,11 +404,11 @@ SELECT s.sub_type, s.code, s.name, g.account_id FROM sub_accounts s JOIN posting
 WHERE s.company_id = @company_id AND s.sub_account_id = @sub_account_id;
 
 -- name: AddSubAccount :exec
-INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active)
-VALUES (current_tenant_id(), @company_id, @sub_type, @group_id, @code, @name, @is_active);
+INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active, tax_group_id)
+VALUES (current_tenant_id(), @company_id, @sub_type, @group_id, @code, @name, @is_active, @tax_group_id);
 
 -- name: UpdateSubAccount :execrows
-UPDATE sub_accounts SET group_id = @group_id, code = @code, name = @name, is_active = @is_active
+UPDATE sub_accounts SET group_id = @group_id, code = @code, name = @name, is_active = @is_active, tax_group_id = @tax_group_id
 WHERE company_id = @company_id AND sub_account_id = @sub_account_id AND sub_type = @sub_type;
 
 -- name: DeleteSubAccount :one
@@ -568,3 +568,100 @@ JOIN (SELECT stretch, min(starts) AS starts, max(ends) AS ends FROM needed GROUP
   ON t.ends <= (@to_days::date[])[c.col] AND (t.starts >= (@from_days::date[])[c.col] OR NOT @only_movement::boolean)
 JOIN amounts a USING (stretch)
 GROUP BY 1, 2, 3;
+
+-- name: ListTaxCodes :many
+SELECT tax_code_id, code, name, kind, output_account_id, input_account_id, is_active FROM tax_codes WHERE company_id = @company_id ORDER BY code;
+
+-- name: ListTaxRates :many
+SELECT tax_code_id, to_char(valid_from, 'YYYY-MM-DD') AS valid_from, rate, recoverable FROM tax_rates
+WHERE company_id = @company_id ORDER BY tax_code_id, tax_rates.valid_from;
+
+-- name: AddTaxCode :one
+INSERT INTO tax_codes (tenant_id, company_id, code, name, kind, output_account_id, input_account_id, is_active)
+VALUES (current_tenant_id(), @company_id, @code, @name, @kind, @output_account_id, @input_account_id, @is_active) RETURNING tax_code_id;
+
+-- name: UpdateTaxCode :execrows
+UPDATE tax_codes SET code = @code, name = @name, kind = @kind, output_account_id = @output_account_id, input_account_id = @input_account_id, is_active = @is_active
+WHERE company_id = @company_id AND tax_code_id = @tax_code_id;
+
+-- name: DeleteTaxCode :one
+DELETE FROM tax_codes WHERE company_id = @company_id AND tax_code_id = @tax_code_id RETURNING code, name;
+
+-- name: DeleteOtherTaxRates :exec
+DELETE FROM tax_rates WHERE company_id = @company_id AND tax_code_id = @tax_code_id AND NOT to_char(valid_from, 'YYYY-MM-DD') = ANY (@keep::text[]);
+
+-- name: SetTaxRate :exec
+-- Leaves a rate that stays the same alone, because a posted document may refer to it.
+INSERT INTO tax_rates AS r (tenant_id, company_id, tax_code_id, valid_from, rate, recoverable)
+VALUES (current_tenant_id(), @company_id, @tax_code_id, to_date(@valid_from::text, 'YYYY-MM-DD'), @rate, @recoverable)
+ON CONFLICT (tenant_id, company_id, tax_code_id, valid_from) DO UPDATE SET rate = excluded.rate, recoverable = excluded.recoverable
+WHERE (r.rate, r.recoverable) <> (excluded.rate, excluded.recoverable);
+
+-- name: GetTaxRounding :one
+SELECT coalesce((SELECT rounding FROM tax_settings WHERE company_id = @company_id), 'line')::text;
+
+-- name: SetTaxRounding :exec
+INSERT INTO tax_settings (tenant_id, company_id, rounding) VALUES (current_tenant_id(), @company_id, @rounding)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET rounding = excluded.rounding;
+
+-- name: ListTaxGroups :many
+SELECT tax_group_id, kind, code, name FROM tax_groups ORDER BY kind DESC, code;
+
+-- name: AddTaxGroup :exec
+INSERT INTO tax_groups (tenant_id, kind, code, name) VALUES (current_tenant_id(), @kind, @code, @name);
+
+-- name: UpdateTaxGroup :execrows
+UPDATE tax_groups SET code = @code, name = @name WHERE tax_group_id = @tax_group_id AND kind = @kind;
+
+-- name: DeleteTaxGroup :one
+DELETE FROM tax_groups WHERE tax_group_id = @tax_group_id RETURNING code, name;
+
+-- name: ListItemCategories :many
+SELECT item_category_id, code, name, tax_group_id FROM item_categories ORDER BY code;
+
+-- name: AddItemCategory :exec
+INSERT INTO item_categories (tenant_id, code, name, tax_group_id) VALUES (current_tenant_id(), @code, @name, @tax_group_id);
+
+-- name: UpdateItemCategory :execrows
+UPDATE item_categories SET code = @code, name = @name, tax_group_id = @tax_group_id WHERE item_category_id = @item_category_id;
+
+-- name: DeleteItemCategory :one
+DELETE FROM item_categories WHERE item_category_id = @item_category_id RETURNING code, name;
+
+-- name: ListTaxRules :many
+SELECT rule_id, side, party_group_id, item_group_id, priority, tax_code_id FROM tax_rules WHERE company_id = @company_id ORDER BY rule_id;
+
+-- name: AddTaxRule :one
+INSERT INTO tax_rules (tenant_id, company_id, side, party_group_id, item_group_id, priority, tax_code_id)
+VALUES (current_tenant_id(), @company_id, @side, @party_group_id, @item_group_id, @priority, @tax_code_id) RETURNING rule_id;
+
+-- name: UpdateTaxRule :execrows
+UPDATE tax_rules SET side = @side, party_group_id = @party_group_id, item_group_id = @item_group_id, priority = @priority, tax_code_id = @tax_code_id
+WHERE company_id = @company_id AND rule_id = @rule_id;
+
+-- name: DeleteTaxRule :one
+DELETE FROM tax_rules WHERE company_id = @company_id AND rule_id = @rule_id
+RETURNING side, party_group_id, item_group_id, priority, tax_code_id;
+
+-- name: ListAccountRules :many
+-- Of every company when none is given.
+SELECT company_id, rule_id, role, document, group_id, item_category_id, value_id, priority, account_id FROM account_rules
+WHERE sqlc.narg(company_id)::int IS NULL OR company_id = sqlc.narg(company_id) ORDER BY company_id, rule_id;
+
+-- name: AddAccountRule :one
+INSERT INTO account_rules (tenant_id, company_id, role, document, group_id, item_category_id, value_id, priority, account_id)
+VALUES (current_tenant_id(), @company_id, @role, @document, @group_id, @item_category_id, @value_id, @priority, @account_id) RETURNING rule_id;
+
+-- name: UpdateAccountRule :execrows
+UPDATE account_rules SET role = @role, document = @document, group_id = @group_id, item_category_id = @item_category_id, value_id = @value_id,
+  priority = @priority, account_id = @account_id
+WHERE company_id = @company_id AND rule_id = @rule_id;
+
+-- name: DeleteAccountRule :one
+DELETE FROM account_rules WHERE company_id = @company_id AND rule_id = @rule_id
+RETURNING role, document, group_id, item_category_id, value_id, priority, account_id;
+
+-- name: ListTaxOfBatch :many
+SELECT t.line_no, t.tax_line_no, t.tax_code_id, c.code, c.name, t.kind, t.direction, t.rate, t.base, t.amount
+FROM tax_entries t JOIN tax_codes c USING (tenant_id, company_id, tax_code_id)
+WHERE t.company_id = @company_id AND t.batch_id = @batch_id ORDER BY t.entry_no;

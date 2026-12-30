@@ -35,7 +35,7 @@ test('lists customers with their balances, and adds one', async () => {
   await page.get('[name=name]').setValue('New shop')
   await page.get('main form').trigger('submit')
   await flushPromises()
-  expect(lastSent()).toEqual({ address: 'POST companies/5/sub-accounts', body: { id: 0, type: 'customer', groupId: 1, code: 'C3', name: 'New shop', active: true } })
+  expect(lastSent()).toEqual({ address: 'POST companies/5/sub-accounts', body: { id: 0, type: 'customer', groupId: 1, code: 'C3', name: 'New shop', active: true, taxGroupId: null } })
 })
 
 test('the menu leads from one type to the next', async () => {

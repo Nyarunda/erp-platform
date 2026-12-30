@@ -33,9 +33,9 @@ export const branches: Value[] = [
 
 export const noSubs: SubAccounts = {
   types: [
-    { code: 'customer', name: 'Customer', plural: 'Customers', accountTypes: ['receivable'] },
-    { code: 'supplier', name: 'Supplier', plural: 'Suppliers', accountTypes: ['payable'] },
-    { code: 'bank', name: 'Bank account', plural: 'Bank accounts', accountTypes: ['bank', 'cash'] },
+    { code: 'customer', name: 'Customer', plural: 'Customers', accountTypes: ['receivable'], taxed: true },
+    { code: 'supplier', name: 'Supplier', plural: 'Suppliers', accountTypes: ['payable'], taxed: true },
+    { code: 'bank', name: 'Bank account', plural: 'Bank accounts', accountTypes: ['bank', 'cash'], taxed: false },
   ],
   groups: [],
   accounts: [],
@@ -45,9 +45,9 @@ export const subs: SubAccounts = {
   ...noSubs,
   groups: [{ id: 1, type: 'customer', name: 'Shops', accountId: 3 }, { id: 2, type: 'bank', name: 'Dollars', accountId: 2 }],
   accounts: [
-    { id: 6, type: 'customer', groupId: 1, code: 'C1', name: 'Amina Stores', active: true },
-    { id: 7, type: 'customer', groupId: 1, code: 'C2', name: 'Juma Traders', active: false },
-    { id: 8, type: 'bank', groupId: 2, code: 'USD1', name: 'City Bank 001', active: true },
+    { id: 6, type: 'customer', groupId: 1, code: 'C1', name: 'Amina Stores', active: true, taxGroupId: null },
+    { id: 7, type: 'customer', groupId: 1, code: 'C2', name: 'Juma Traders', active: false, taxGroupId: null },
+    { id: 8, type: 'bank', groupId: 2, code: 'USD1', name: 'City Bank 001', active: true, taxGroupId: null },
   ],
 }
 
@@ -57,6 +57,8 @@ beforeEach(() => {
   for (const address of Object.keys(answers)) delete answers[address]
   answers['GET me'] = { body: me }
   answers['GET companies/5/sub-accounts'] = { body: noSubs }
+  answers['GET companies/5/tax'] = { body: { rounding: 'line', codes: [], rules: [] } }
+  answers['GET item-setup'] = { body: { taxGroups: [], categories: [] } }
   answers['GET notifications/unread'] = { body: { unread: 0 } }
   vi.stubGlobal(
     'fetch',

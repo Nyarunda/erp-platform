@@ -66,6 +66,38 @@ func (q *Queries) AddAccount(ctx context.Context, arg AddAccountParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const addAccountRule = `-- name: AddAccountRule :one
+INSERT INTO account_rules (tenant_id, company_id, role, document, group_id, item_category_id, value_id, priority, account_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8) RETURNING rule_id
+`
+
+type AddAccountRuleParams struct {
+	CompanyID      int32
+	Role           string
+	Document       *string
+	GroupID        *int32
+	ItemCategoryID *int32
+	ValueID        *int32
+	Priority       int16
+	AccountID      int32
+}
+
+func (q *Queries) AddAccountRule(ctx context.Context, arg AddAccountRuleParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addAccountRule,
+		arg.CompanyID,
+		arg.Role,
+		arg.Document,
+		arg.GroupID,
+		arg.ItemCategoryID,
+		arg.ValueID,
+		arg.Priority,
+		arg.AccountID,
+	)
+	var rule_id int32
+	err := row.Scan(&rule_id)
+	return rule_id, err
+}
+
 const addCategory = `-- name: AddCategory :exec
 INSERT INTO account_categories (tenant_id, code, name, parent_id, kind, cash_flow_class, ifrs18_class)
 VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6)
@@ -147,8 +179,8 @@ func (q *Queries) AddDimensionCompanies(ctx context.Context, arg AddDimensionCom
 }
 
 const addDimensionRule = `-- name: AddDimensionRule :exec
-INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id)
-VALUES (current_tenant_id(), $1, $2, $3, $4, $5)
+INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id, document)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6)
 `
 
 type AddDimensionRuleParams struct {
@@ -157,6 +189,7 @@ type AddDimensionRuleParams struct {
 	DimensionID int32
 	Rule        string
 	ValueID     *int32
+	Document    *string
 }
 
 func (q *Queries) AddDimensionRule(ctx context.Context, arg AddDimensionRuleParams) error {
@@ -166,6 +199,7 @@ func (q *Queries) AddDimensionRule(ctx context.Context, arg AddDimensionRulePara
 		arg.DimensionID,
 		arg.Rule,
 		arg.ValueID,
+		arg.Document,
 	)
 	return err
 }
@@ -197,6 +231,21 @@ func (q *Queries) AddDraft(ctx context.Context, arg AddDraftParams) (AddDraftRow
 	var i AddDraftRow
 	err := row.Scan(&i.DraftID, &i.Version)
 	return i, err
+}
+
+const addItemCategory = `-- name: AddItemCategory :exec
+INSERT INTO item_categories (tenant_id, code, name, tax_group_id) VALUES (current_tenant_id(), $1, $2, $3)
+`
+
+type AddItemCategoryParams struct {
+	Code       string
+	Name       string
+	TaxGroupID *int32
+}
+
+func (q *Queries) AddItemCategory(ctx context.Context, arg AddItemCategoryParams) error {
+	_, err := q.db.Exec(ctx, addItemCategory, arg.Code, arg.Name, arg.TaxGroupID)
+	return err
 }
 
 const addJournalBatch = `-- name: AddJournalBatch :one
@@ -314,17 +363,18 @@ func (q *Queries) AddReportDraft(ctx context.Context, arg AddReportDraftParams) 
 }
 
 const addSubAccount = `-- name: AddSubAccount :exec
-INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active)
-VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6)
+INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active, tax_group_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7)
 `
 
 type AddSubAccountParams struct {
-	CompanyID int32
-	SubType   string
-	GroupID   int32
-	Code      string
-	Name      string
-	IsActive  bool
+	CompanyID  int32
+	SubType    string
+	GroupID    int32
+	Code       string
+	Name       string
+	IsActive   bool
+	TaxGroupID *int32
 }
 
 func (q *Queries) AddSubAccount(ctx context.Context, arg AddSubAccountParams) error {
@@ -335,8 +385,82 @@ func (q *Queries) AddSubAccount(ctx context.Context, arg AddSubAccountParams) er
 		arg.Code,
 		arg.Name,
 		arg.IsActive,
+		arg.TaxGroupID,
 	)
 	return err
+}
+
+const addTaxCode = `-- name: AddTaxCode :one
+INSERT INTO tax_codes (tenant_id, company_id, code, name, kind, output_account_id, input_account_id, is_active)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7) RETURNING tax_code_id
+`
+
+type AddTaxCodeParams struct {
+	CompanyID       int32
+	Code            string
+	Name            string
+	Kind            string
+	OutputAccountID *int32
+	InputAccountID  *int32
+	IsActive        bool
+}
+
+func (q *Queries) AddTaxCode(ctx context.Context, arg AddTaxCodeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addTaxCode,
+		arg.CompanyID,
+		arg.Code,
+		arg.Name,
+		arg.Kind,
+		arg.OutputAccountID,
+		arg.InputAccountID,
+		arg.IsActive,
+	)
+	var tax_code_id int32
+	err := row.Scan(&tax_code_id)
+	return tax_code_id, err
+}
+
+const addTaxGroup = `-- name: AddTaxGroup :exec
+INSERT INTO tax_groups (tenant_id, kind, code, name) VALUES (current_tenant_id(), $1, $2, $3)
+`
+
+type AddTaxGroupParams struct {
+	Kind string
+	Code string
+	Name string
+}
+
+func (q *Queries) AddTaxGroup(ctx context.Context, arg AddTaxGroupParams) error {
+	_, err := q.db.Exec(ctx, addTaxGroup, arg.Kind, arg.Code, arg.Name)
+	return err
+}
+
+const addTaxRule = `-- name: AddTaxRule :one
+INSERT INTO tax_rules (tenant_id, company_id, side, party_group_id, item_group_id, priority, tax_code_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6) RETURNING rule_id
+`
+
+type AddTaxRuleParams struct {
+	CompanyID    int32
+	Side         string
+	PartyGroupID *int32
+	ItemGroupID  *int32
+	Priority     int16
+	TaxCodeID    *int32
+}
+
+func (q *Queries) AddTaxRule(ctx context.Context, arg AddTaxRuleParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addTaxRule,
+		arg.CompanyID,
+		arg.Side,
+		arg.PartyGroupID,
+		arg.ItemGroupID,
+		arg.Priority,
+		arg.TaxCodeID,
+	)
+	var rule_id int32
+	err := row.Scan(&rule_id)
+	return rule_id, err
 }
 
 const addValue = `-- name: AddValue :exec
@@ -414,6 +538,41 @@ func (q *Queries) DeleteAccount(ctx context.Context, arg DeleteAccountParams) (D
 	row := q.db.QueryRow(ctx, deleteAccount, arg.CompanyID, arg.AccountID)
 	var i DeleteAccountRow
 	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
+const deleteAccountRule = `-- name: DeleteAccountRule :one
+DELETE FROM account_rules WHERE company_id = $1 AND rule_id = $2
+RETURNING role, document, group_id, item_category_id, value_id, priority, account_id
+`
+
+type DeleteAccountRuleParams struct {
+	CompanyID int32
+	RuleID    int32
+}
+
+type DeleteAccountRuleRow struct {
+	Role           string
+	Document       *string
+	GroupID        *int32
+	ItemCategoryID *int32
+	ValueID        *int32
+	Priority       int16
+	AccountID      int32
+}
+
+func (q *Queries) DeleteAccountRule(ctx context.Context, arg DeleteAccountRuleParams) (DeleteAccountRuleRow, error) {
+	row := q.db.QueryRow(ctx, deleteAccountRule, arg.CompanyID, arg.RuleID)
+	var i DeleteAccountRuleRow
+	err := row.Scan(
+		&i.Role,
+		&i.Document,
+		&i.GroupID,
+		&i.ItemCategoryID,
+		&i.ValueID,
+		&i.Priority,
+		&i.AccountID,
+	)
 	return i, err
 }
 
@@ -545,6 +704,22 @@ func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteItemCategory = `-- name: DeleteItemCategory :one
+DELETE FROM item_categories WHERE item_category_id = $1 RETURNING code, name
+`
+
+type DeleteItemCategoryRow struct {
+	Code string
+	Name string
+}
+
+func (q *Queries) DeleteItemCategory(ctx context.Context, itemCategoryID int32) (DeleteItemCategoryRow, error) {
+	row := q.db.QueryRow(ctx, deleteItemCategory, itemCategoryID)
+	var i DeleteItemCategoryRow
+	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
 const deleteJournalBatch = `-- name: DeleteJournalBatch :one
 DELETE FROM journal_batches WHERE company_id = $1 AND journal_batch_id = $2 RETURNING name
 `
@@ -584,6 +759,21 @@ func (q *Queries) DeleteJournalTemplate(ctx context.Context, arg DeleteJournalTe
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const deleteOtherTaxRates = `-- name: DeleteOtherTaxRates :exec
+DELETE FROM tax_rates WHERE company_id = $1 AND tax_code_id = $2 AND NOT to_char(valid_from, 'YYYY-MM-DD') = ANY ($3::text[])
+`
+
+type DeleteOtherTaxRatesParams struct {
+	CompanyID int32
+	TaxCodeID int32
+	Keep      []string
+}
+
+func (q *Queries) DeleteOtherTaxRates(ctx context.Context, arg DeleteOtherTaxRatesParams) error {
+	_, err := q.db.Exec(ctx, deleteOtherTaxRates, arg.CompanyID, arg.TaxCodeID, arg.Keep)
+	return err
 }
 
 const deletePostingGroup = `-- name: DeletePostingGroup :one
@@ -661,6 +851,74 @@ func (q *Queries) DeleteSubAccount(ctx context.Context, arg DeleteSubAccountPara
 	row := q.db.QueryRow(ctx, deleteSubAccount, arg.CompanyID, arg.SubAccountID)
 	var i DeleteSubAccountRow
 	err := row.Scan(&i.SubType, &i.Code, &i.Name)
+	return i, err
+}
+
+const deleteTaxCode = `-- name: DeleteTaxCode :one
+DELETE FROM tax_codes WHERE company_id = $1 AND tax_code_id = $2 RETURNING code, name
+`
+
+type DeleteTaxCodeParams struct {
+	CompanyID int32
+	TaxCodeID int32
+}
+
+type DeleteTaxCodeRow struct {
+	Code string
+	Name string
+}
+
+func (q *Queries) DeleteTaxCode(ctx context.Context, arg DeleteTaxCodeParams) (DeleteTaxCodeRow, error) {
+	row := q.db.QueryRow(ctx, deleteTaxCode, arg.CompanyID, arg.TaxCodeID)
+	var i DeleteTaxCodeRow
+	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
+const deleteTaxGroup = `-- name: DeleteTaxGroup :one
+DELETE FROM tax_groups WHERE tax_group_id = $1 RETURNING code, name
+`
+
+type DeleteTaxGroupRow struct {
+	Code string
+	Name string
+}
+
+func (q *Queries) DeleteTaxGroup(ctx context.Context, taxGroupID int32) (DeleteTaxGroupRow, error) {
+	row := q.db.QueryRow(ctx, deleteTaxGroup, taxGroupID)
+	var i DeleteTaxGroupRow
+	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
+const deleteTaxRule = `-- name: DeleteTaxRule :one
+DELETE FROM tax_rules WHERE company_id = $1 AND rule_id = $2
+RETURNING side, party_group_id, item_group_id, priority, tax_code_id
+`
+
+type DeleteTaxRuleParams struct {
+	CompanyID int32
+	RuleID    int32
+}
+
+type DeleteTaxRuleRow struct {
+	Side         string
+	PartyGroupID *int32
+	ItemGroupID  *int32
+	Priority     int16
+	TaxCodeID    *int32
+}
+
+func (q *Queries) DeleteTaxRule(ctx context.Context, arg DeleteTaxRuleParams) (DeleteTaxRuleRow, error) {
+	row := q.db.QueryRow(ctx, deleteTaxRule, arg.CompanyID, arg.RuleID)
+	var i DeleteTaxRuleRow
+	err := row.Scan(
+		&i.Side,
+		&i.PartyGroupID,
+		&i.ItemGroupID,
+		&i.Priority,
+		&i.TaxCodeID,
+	)
 	return i, err
 }
 
@@ -934,6 +1192,17 @@ func (q *Queries) GetSubAccount(ctx context.Context, arg GetSubAccountParams) (G
 	return i, err
 }
 
+const getTaxRounding = `-- name: GetTaxRounding :one
+SELECT coalesce((SELECT rounding FROM tax_settings WHERE company_id = $1), 'line')::text
+`
+
+func (q *Queries) GetTaxRounding(ctx context.Context, companyID int32) (string, error) {
+	row := q.db.QueryRow(ctx, getTaxRounding, companyID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getTimeZone = `-- name: GetTimeZone :one
 SELECT time_zone FROM date_limits WHERE company_id = $1
 `
@@ -993,6 +1262,54 @@ SELECT set_config('lock_timeout', '10s', true), set_config('statement_timeout', 
 func (q *Queries) LimitPosting(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, limitPosting)
 	return err
+}
+
+const listAccountRules = `-- name: ListAccountRules :many
+SELECT company_id, rule_id, role, document, group_id, item_category_id, value_id, priority, account_id FROM account_rules
+WHERE $1::int IS NULL OR company_id = $1 ORDER BY company_id, rule_id
+`
+
+type ListAccountRulesRow struct {
+	CompanyID      int32
+	RuleID         int32
+	Role           string
+	Document       *string
+	GroupID        *int32
+	ItemCategoryID *int32
+	ValueID        *int32
+	Priority       int16
+	AccountID      int32
+}
+
+// Of every company when none is given.
+func (q *Queries) ListAccountRules(ctx context.Context, companyID *int32) ([]ListAccountRulesRow, error) {
+	rows, err := q.db.Query(ctx, listAccountRules, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountRulesRow
+	for rows.Next() {
+		var i ListAccountRulesRow
+		if err := rows.Scan(
+			&i.CompanyID,
+			&i.RuleID,
+			&i.Role,
+			&i.Document,
+			&i.GroupID,
+			&i.ItemCategoryID,
+			&i.ValueID,
+			&i.Priority,
+			&i.AccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAccounts = `-- name: ListAccounts :many
@@ -1199,7 +1516,7 @@ func (q *Queries) ListCompanyCodes(ctx context.Context, companyIds []int32) ([]s
 }
 
 const listDimensionRules = `-- name: ListDimensionRules :many
-SELECT rule_id, account_id, dimension_id, rule, value_id FROM dimension_rules WHERE company_id = $1 ORDER BY rule_id
+SELECT rule_id, account_id, dimension_id, rule, value_id, document FROM dimension_rules WHERE company_id = $1 ORDER BY rule_id
 `
 
 type ListDimensionRulesRow struct {
@@ -1208,6 +1525,7 @@ type ListDimensionRulesRow struct {
 	DimensionID int32
 	Rule        string
 	ValueID     *int32
+	Document    *string
 }
 
 func (q *Queries) ListDimensionRules(ctx context.Context, companyID int32) ([]ListDimensionRulesRow, error) {
@@ -1225,6 +1543,7 @@ func (q *Queries) ListDimensionRules(ctx context.Context, companyID int32) ([]Li
 			&i.DimensionID,
 			&i.Rule,
 			&i.ValueID,
+			&i.Document,
 		); err != nil {
 			return nil, err
 		}
@@ -1397,6 +1716,42 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.SubCode,
 			&i.SubName,
 			&i.ValueIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItemCategories = `-- name: ListItemCategories :many
+SELECT item_category_id, code, name, tax_group_id FROM item_categories ORDER BY code
+`
+
+type ListItemCategoriesRow struct {
+	ItemCategoryID int32
+	Code           string
+	Name           string
+	TaxGroupID     *int32
+}
+
+func (q *Queries) ListItemCategories(ctx context.Context) ([]ListItemCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listItemCategories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemCategoriesRow
+	for rows.Next() {
+		var i ListItemCategoriesRow
+		if err := rows.Scan(
+			&i.ItemCategoryID,
+			&i.Code,
+			&i.Name,
+			&i.TaxGroupID,
 		); err != nil {
 			return nil, err
 		}
@@ -1742,7 +2097,7 @@ func (q *Queries) ListReports(ctx context.Context) ([]ListReportsRow, error) {
 }
 
 const listSubAccounts = `-- name: ListSubAccounts :many
-SELECT sub_account_id, sub_type, group_id, code, name, is_active FROM sub_accounts WHERE company_id = $1 ORDER BY sub_type, code
+SELECT sub_account_id, sub_type, group_id, code, name, is_active, tax_group_id FROM sub_accounts WHERE company_id = $1 ORDER BY sub_type, code
 `
 
 type ListSubAccountsRow struct {
@@ -1752,6 +2107,7 @@ type ListSubAccountsRow struct {
 	Code         string
 	Name         string
 	IsActive     bool
+	TaxGroupID   *int32
 }
 
 func (q *Queries) ListSubAccounts(ctx context.Context, companyID int32) ([]ListSubAccountsRow, error) {
@@ -1770,6 +2126,7 @@ func (q *Queries) ListSubAccounts(ctx context.Context, companyID int32) ([]ListS
 			&i.Code,
 			&i.Name,
 			&i.IsActive,
+			&i.TaxGroupID,
 		); err != nil {
 			return nil, err
 		}
@@ -1811,6 +2168,216 @@ func (q *Queries) ListSubBalances(ctx context.Context, arg ListSubBalancesParams
 	for rows.Next() {
 		var i ListSubBalancesRow
 		if err := rows.Scan(&i.SubAccountID, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaxCodes = `-- name: ListTaxCodes :many
+SELECT tax_code_id, code, name, kind, output_account_id, input_account_id, is_active FROM tax_codes WHERE company_id = $1 ORDER BY code
+`
+
+type ListTaxCodesRow struct {
+	TaxCodeID       int32
+	Code            string
+	Name            string
+	Kind            string
+	OutputAccountID *int32
+	InputAccountID  *int32
+	IsActive        bool
+}
+
+func (q *Queries) ListTaxCodes(ctx context.Context, companyID int32) ([]ListTaxCodesRow, error) {
+	rows, err := q.db.Query(ctx, listTaxCodes, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTaxCodesRow
+	for rows.Next() {
+		var i ListTaxCodesRow
+		if err := rows.Scan(
+			&i.TaxCodeID,
+			&i.Code,
+			&i.Name,
+			&i.Kind,
+			&i.OutputAccountID,
+			&i.InputAccountID,
+			&i.IsActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaxGroups = `-- name: ListTaxGroups :many
+SELECT tax_group_id, kind, code, name FROM tax_groups ORDER BY kind DESC, code
+`
+
+type ListTaxGroupsRow struct {
+	TaxGroupID int32
+	Kind       string
+	Code       string
+	Name       string
+}
+
+func (q *Queries) ListTaxGroups(ctx context.Context) ([]ListTaxGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listTaxGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTaxGroupsRow
+	for rows.Next() {
+		var i ListTaxGroupsRow
+		if err := rows.Scan(
+			&i.TaxGroupID,
+			&i.Kind,
+			&i.Code,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaxOfBatch = `-- name: ListTaxOfBatch :many
+SELECT t.line_no, t.tax_line_no, t.tax_code_id, c.code, c.name, t.kind, t.direction, t.rate, t.base, t.amount
+FROM tax_entries t JOIN tax_codes c USING (tenant_id, company_id, tax_code_id)
+WHERE t.company_id = $1 AND t.batch_id = $2 ORDER BY t.entry_no
+`
+
+type ListTaxOfBatchParams struct {
+	CompanyID int32
+	BatchID   int64
+}
+
+type ListTaxOfBatchRow struct {
+	LineNo    int32
+	TaxLineNo *int32
+	TaxCodeID int32
+	Code      string
+	Name      string
+	Kind      string
+	Direction string
+	Rate      decimal.NullDecimal
+	Base      decimal.Decimal
+	Amount    decimal.Decimal
+}
+
+func (q *Queries) ListTaxOfBatch(ctx context.Context, arg ListTaxOfBatchParams) ([]ListTaxOfBatchRow, error) {
+	rows, err := q.db.Query(ctx, listTaxOfBatch, arg.CompanyID, arg.BatchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTaxOfBatchRow
+	for rows.Next() {
+		var i ListTaxOfBatchRow
+		if err := rows.Scan(
+			&i.LineNo,
+			&i.TaxLineNo,
+			&i.TaxCodeID,
+			&i.Code,
+			&i.Name,
+			&i.Kind,
+			&i.Direction,
+			&i.Rate,
+			&i.Base,
+			&i.Amount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaxRates = `-- name: ListTaxRates :many
+SELECT tax_code_id, to_char(valid_from, 'YYYY-MM-DD') AS valid_from, rate, recoverable FROM tax_rates
+WHERE company_id = $1 ORDER BY tax_code_id, tax_rates.valid_from
+`
+
+type ListTaxRatesRow struct {
+	TaxCodeID   int32
+	ValidFrom   string
+	Rate        decimal.Decimal
+	Recoverable decimal.Decimal
+}
+
+func (q *Queries) ListTaxRates(ctx context.Context, companyID int32) ([]ListTaxRatesRow, error) {
+	rows, err := q.db.Query(ctx, listTaxRates, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTaxRatesRow
+	for rows.Next() {
+		var i ListTaxRatesRow
+		if err := rows.Scan(
+			&i.TaxCodeID,
+			&i.ValidFrom,
+			&i.Rate,
+			&i.Recoverable,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaxRules = `-- name: ListTaxRules :many
+SELECT rule_id, side, party_group_id, item_group_id, priority, tax_code_id FROM tax_rules WHERE company_id = $1 ORDER BY rule_id
+`
+
+type ListTaxRulesRow struct {
+	RuleID       int32
+	Side         string
+	PartyGroupID *int32
+	ItemGroupID  *int32
+	Priority     int16
+	TaxCodeID    *int32
+}
+
+func (q *Queries) ListTaxRules(ctx context.Context, companyID int32) ([]ListTaxRulesRow, error) {
+	rows, err := q.db.Query(ctx, listTaxRules, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTaxRulesRow
+	for rows.Next() {
+		var i ListTaxRulesRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.Side,
+			&i.PartyGroupID,
+			&i.ItemGroupID,
+			&i.Priority,
+			&i.TaxCodeID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2611,6 +3178,48 @@ func (q *Queries) SetPeriodStatus(ctx context.Context, arg SetPeriodStatusParams
 	return err
 }
 
+const setTaxRate = `-- name: SetTaxRate :exec
+INSERT INTO tax_rates AS r (tenant_id, company_id, tax_code_id, valid_from, rate, recoverable)
+VALUES (current_tenant_id(), $1, $2, to_date($3::text, 'YYYY-MM-DD'), $4, $5)
+ON CONFLICT (tenant_id, company_id, tax_code_id, valid_from) DO UPDATE SET rate = excluded.rate, recoverable = excluded.recoverable
+WHERE (r.rate, r.recoverable) <> (excluded.rate, excluded.recoverable)
+`
+
+type SetTaxRateParams struct {
+	CompanyID   int32
+	TaxCodeID   int32
+	ValidFrom   string
+	Rate        decimal.Decimal
+	Recoverable decimal.Decimal
+}
+
+// Leaves a rate that stays the same alone, because a posted document may refer to it.
+func (q *Queries) SetTaxRate(ctx context.Context, arg SetTaxRateParams) error {
+	_, err := q.db.Exec(ctx, setTaxRate,
+		arg.CompanyID,
+		arg.TaxCodeID,
+		arg.ValidFrom,
+		arg.Rate,
+		arg.Recoverable,
+	)
+	return err
+}
+
+const setTaxRounding = `-- name: SetTaxRounding :exec
+INSERT INTO tax_settings (tenant_id, company_id, rounding) VALUES (current_tenant_id(), $1, $2)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET rounding = excluded.rounding
+`
+
+type SetTaxRoundingParams struct {
+	CompanyID int32
+	Rounding  string
+}
+
+func (q *Queries) SetTaxRounding(ctx context.Context, arg SetTaxRoundingParams) error {
+	_, err := q.db.Exec(ctx, setTaxRounding, arg.CompanyID, arg.Rounding)
+	return err
+}
+
 const setTimeZone = `-- name: SetTimeZone :exec
 INSERT INTO date_limits (tenant_id, company_id, time_zone) VALUES (current_tenant_id(), $1, $2)
 ON CONFLICT (tenant_id, company_id) DO UPDATE SET time_zone = excluded.time_zone
@@ -2679,6 +3288,42 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) (i
 	return result.RowsAffected(), nil
 }
 
+const updateAccountRule = `-- name: UpdateAccountRule :execrows
+UPDATE account_rules SET role = $1, document = $2, group_id = $3, item_category_id = $4, value_id = $5,
+  priority = $6, account_id = $7
+WHERE company_id = $8 AND rule_id = $9
+`
+
+type UpdateAccountRuleParams struct {
+	Role           string
+	Document       *string
+	GroupID        *int32
+	ItemCategoryID *int32
+	ValueID        *int32
+	Priority       int16
+	AccountID      int32
+	CompanyID      int32
+	RuleID         int32
+}
+
+func (q *Queries) UpdateAccountRule(ctx context.Context, arg UpdateAccountRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateAccountRule,
+		arg.Role,
+		arg.Document,
+		arg.GroupID,
+		arg.ItemCategoryID,
+		arg.ValueID,
+		arg.Priority,
+		arg.AccountID,
+		arg.CompanyID,
+		arg.RuleID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateCategory = `-- name: UpdateCategory :execrows
 UPDATE account_categories SET code = $1, name = $2, parent_id = $3, kind = $4,
   cash_flow_class = $5, ifrs18_class = $6
@@ -2736,8 +3381,8 @@ func (q *Queries) UpdateDimension(ctx context.Context, arg UpdateDimensionParams
 }
 
 const updateDimensionRule = `-- name: UpdateDimensionRule :execrows
-UPDATE dimension_rules SET account_id = $1, dimension_id = $2, rule = $3, value_id = $4
-WHERE company_id = $5 AND rule_id = $6
+UPDATE dimension_rules SET account_id = $1, dimension_id = $2, rule = $3, value_id = $4, document = $5
+WHERE company_id = $6 AND rule_id = $7
 `
 
 type UpdateDimensionRuleParams struct {
@@ -2745,6 +3390,7 @@ type UpdateDimensionRuleParams struct {
 	DimensionID int32
 	Rule        string
 	ValueID     *int32
+	Document    *string
 	CompanyID   int32
 	RuleID      int32
 }
@@ -2755,6 +3401,7 @@ func (q *Queries) UpdateDimensionRule(ctx context.Context, arg UpdateDimensionRu
 		arg.DimensionID,
 		arg.Rule,
 		arg.ValueID,
+		arg.Document,
 		arg.CompanyID,
 		arg.RuleID,
 	)
@@ -2788,6 +3435,30 @@ func (q *Queries) UpdateDraft(ctx context.Context, arg UpdateDraftParams) (int64
 		arg.DraftID,
 		arg.Version,
 		arg.Everything,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateItemCategory = `-- name: UpdateItemCategory :execrows
+UPDATE item_categories SET code = $1, name = $2, tax_group_id = $3 WHERE item_category_id = $4
+`
+
+type UpdateItemCategoryParams struct {
+	Code           string
+	Name           string
+	TaxGroupID     *int32
+	ItemCategoryID int32
+}
+
+func (q *Queries) UpdateItemCategory(ctx context.Context, arg UpdateItemCategoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateItemCategory,
+		arg.Code,
+		arg.Name,
+		arg.TaxGroupID,
+		arg.ItemCategoryID,
 	)
 	if err != nil {
 		return 0, err
@@ -2892,8 +3563,8 @@ func (q *Queries) UpdateReportDraft(ctx context.Context, arg UpdateReportDraftPa
 }
 
 const updateSubAccount = `-- name: UpdateSubAccount :execrows
-UPDATE sub_accounts SET group_id = $1, code = $2, name = $3, is_active = $4
-WHERE company_id = $5 AND sub_account_id = $6 AND sub_type = $7
+UPDATE sub_accounts SET group_id = $1, code = $2, name = $3, is_active = $4, tax_group_id = $5
+WHERE company_id = $6 AND sub_account_id = $7 AND sub_type = $8
 `
 
 type UpdateSubAccountParams struct {
@@ -2901,6 +3572,7 @@ type UpdateSubAccountParams struct {
 	Code         string
 	Name         string
 	IsActive     bool
+	TaxGroupID   *int32
 	CompanyID    int32
 	SubAccountID int32
 	SubType      string
@@ -2912,9 +3584,98 @@ func (q *Queries) UpdateSubAccount(ctx context.Context, arg UpdateSubAccountPara
 		arg.Code,
 		arg.Name,
 		arg.IsActive,
+		arg.TaxGroupID,
 		arg.CompanyID,
 		arg.SubAccountID,
 		arg.SubType,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateTaxCode = `-- name: UpdateTaxCode :execrows
+UPDATE tax_codes SET code = $1, name = $2, kind = $3, output_account_id = $4, input_account_id = $5, is_active = $6
+WHERE company_id = $7 AND tax_code_id = $8
+`
+
+type UpdateTaxCodeParams struct {
+	Code            string
+	Name            string
+	Kind            string
+	OutputAccountID *int32
+	InputAccountID  *int32
+	IsActive        bool
+	CompanyID       int32
+	TaxCodeID       int32
+}
+
+func (q *Queries) UpdateTaxCode(ctx context.Context, arg UpdateTaxCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTaxCode,
+		arg.Code,
+		arg.Name,
+		arg.Kind,
+		arg.OutputAccountID,
+		arg.InputAccountID,
+		arg.IsActive,
+		arg.CompanyID,
+		arg.TaxCodeID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateTaxGroup = `-- name: UpdateTaxGroup :execrows
+UPDATE tax_groups SET code = $1, name = $2 WHERE tax_group_id = $3 AND kind = $4
+`
+
+type UpdateTaxGroupParams struct {
+	Code       string
+	Name       string
+	TaxGroupID int32
+	Kind       string
+}
+
+func (q *Queries) UpdateTaxGroup(ctx context.Context, arg UpdateTaxGroupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTaxGroup,
+		arg.Code,
+		arg.Name,
+		arg.TaxGroupID,
+		arg.Kind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateTaxRule = `-- name: UpdateTaxRule :execrows
+UPDATE tax_rules SET side = $1, party_group_id = $2, item_group_id = $3, priority = $4, tax_code_id = $5
+WHERE company_id = $6 AND rule_id = $7
+`
+
+type UpdateTaxRuleParams struct {
+	Side         string
+	PartyGroupID *int32
+	ItemGroupID  *int32
+	Priority     int16
+	TaxCodeID    *int32
+	CompanyID    int32
+	RuleID       int32
+}
+
+func (q *Queries) UpdateTaxRule(ctx context.Context, arg UpdateTaxRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTaxRule,
+		arg.Side,
+		arg.PartyGroupID,
+		arg.ItemGroupID,
+		arg.Priority,
+		arg.TaxCodeID,
+		arg.CompanyID,
+		arg.RuleID,
 	)
 	if err != nil {
 		return 0, err

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Built: organisations, access, accounts, dimensions, periods, posting, journals, approvals, customers, suppliers, bank accounts, the trial balance, ledger detail and statements. Next: roadmap item 8, posting policies and tax codes. See the [handover note](docs/handover.md) |
+| State | Built: organisations, access, accounts, dimensions, periods, posting, journals, approvals, customers, suppliers, bank accounts, the trial balance, ledger detail, statements, account rules and tax codes. Next: roadmap item 9, invoices and open items. See the [handover note](docs/handover.md) |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
@@ -60,6 +60,7 @@ All of these also run on every pull request, the Go tests with `-race`, together
 - Build pages from the shared classes and named colours in `web/src/style.css`. Never use a fixed colour such as `slate-600` in a page, because dark mode would break. Take icons from `@lucide/vue`.
 - Give `run` of `useAction` a short text, such as `Account saved`, so that the user sees that a change worked. For work on many items, call `runAll` of `useProgress`, one request for each item. Each request must be safe to repeat.
 - Add a type of account for journal lines, such as savings accounts, with `RegisterSubType` in `internal/finance/subaccounts.go`. Never add a type to the posting service.
+- Add a kind of document with `RegisterDocumentType` and a new kind of line account with `RegisterLineRole`, both in `internal/finance/policies.go`. Get its accounts and tax from `BuildDocument`. Never choose an account or calculate tax anywhere else.
 - Give a document that can need approval its own type in `internal/approval`. Call `Submit`, `Require`, `Finish` and `Free` as [its plan](specs/features/approvals/plan.md#how-a-module-uses-it) shows. Never build a second approval path.
 - Tell users something only through `notify.Send`.
 - Put settings of the finance module on **Finance setup**, or link to their page from there.

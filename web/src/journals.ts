@@ -35,7 +35,7 @@ export const balanceText = (b: Sides) => (toUnits(b.debit) ? `${shown(b.debit)} 
 /** The form that the server reads, or the text as it is when it is not an amount. */
 export const plain = (text: string) => (toUnits(text) === undefined ? text.trim() : text.trim().replaceAll(',', ''))
 
-export const emptyLine = (): JournalLine => ({ type: '', accountId: 0, note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] })
+export const emptyLine = (): JournalLine => ({ type: '', accountId: 0, note: '', debit: '', credit: '', currencyAmount: '', valueIds: [], tax: null })
 
 export const isEmpty = (l: JournalLine) => !l.accountId && !l.note && !l.debit && !l.credit && !l.currencyAmount
 
@@ -47,9 +47,14 @@ export const sum = (amounts: bigint[]) => amounts.reduce((total, a) => total + a
 export const draftName = (d: Draft) => d.description || 'Draft without a description'
 export const draftTotal = (d: Draft) => money(sum(d.lines.map((l) => toUnits(l.debit) ?? 0n)))
 
-/** The rule for a dimension on an account: its own, else that of the nearest group, else that of the company. */
+/**
+ * The rule for a dimension on a journal line: that of the account, else that of the nearest group, else
+ * that of the company. At each of these, a rule for journals only comes before one for all documents.
+ */
 export function ruleFor(rules: DimensionRule[], accounts: Account[], accountId: number, dimensionId: number) {
-  const own = rules.filter((r) => r.dimensionId === dimensionId)
+  const own = rules
+    .filter((r) => r.dimensionId === dimensionId && (r.document === null || r.document === 'journal'))
+    .sort((a, b) => Number(a.document === null) - Number(b.document === null))
   for (let at: number | null | undefined = accountId; at; at = accounts.find((a) => a.id === at)?.parentId) {
     const found = own.find((r) => r.accountId === at)
     if (found) return found

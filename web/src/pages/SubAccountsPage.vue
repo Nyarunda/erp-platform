@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { call, type SubAccount, type SubAccounts } from '../api'
+import { call, type ItemSetup, type SubAccount, type SubAccounts, type TaxGroup } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import RowActions from '../components/RowActions.vue'
 import { balanceText } from '../journals'
@@ -14,10 +14,11 @@ const { companies, companyId, company, may } = useCompany('accounts.view')
 const { busy, error, run } = useAction()
 const subs = ref<SubAccounts>()
 const balances = ref<Record<number, string>>({})
+const taxGroups = ref<TaxGroup[]>([])
 const form = ref<SubAccount>()
 const search = ref('')
 
-const words = computed(() => subs.value?.types.find((t) => t.code === props.type) ?? { name: '', plural: '' })
+const words = computed(() => subs.value?.types.find((t) => t.code === props.type) ?? { name: '', plural: '', taxed: false })
 const one = computed(() => words.value.name.toLowerCase())
 const groups = computed(() => subs.value?.groups.filter((g) => g.type === props.type) ?? [])
 const mine = computed(() => subs.value?.accounts.filter((a) => a.type === props.type) ?? [])
@@ -30,11 +31,13 @@ const balanceOf = (id: number) => {
 
 const load = async () => {
   const from = `companies/${companyId.value}`
-  const [s, b] = await Promise.all([
+  const [s, b, i] = await Promise.all([
     call<SubAccounts>('GET', `${from}/sub-accounts`),
     may('ledger.view') ? call<{ id: number; balance: string }[]>('GET', `${from}/sub-balances`) : [],
+    call<ItemSetup>('GET', 'item-setup'),
   ])
   subs.value = s
+  taxGroups.value = i.taxGroups.filter((g) => g.kind === 'party')
   balances.value = Object.fromEntries(b.map((x) => [x.id, x.balance]))
 }
 watch(
@@ -49,7 +52,7 @@ watch(
 
 function edit(account?: SubAccount) {
   error.value = ''
-  form.value = account ? { ...account } : { id: 0, type: props.type, groupId: groups.value[0]!.id, code: '', name: '', active: true }
+  form.value = account ? { ...account } : { id: 0, type: props.type, groupId: groups.value[0]!.id, code: '', name: '', active: true, taxGroupId: null }
 }
 const change = (method: string, a: SubAccount, done: string) =>
   run(async () => {
@@ -89,6 +92,14 @@ const change = (method: string, a: SubAccount, done: string) =>
         <select v-model="form.groupId" class="input" name="group"><option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option></select>
       </label>
     </div>
+    <label v-if="words.taxed && taxGroups.length" class="label max-w-sm">
+      Tax group
+      <select v-model="form.taxGroupId" class="input" name="tax-group">
+        <option :value="null">None</option>
+        <option v-for="g in taxGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
+      </select>
+      <span class="hint block font-normal">Tax rules can treat a group in another way, such as customers abroad</span>
+    </label>
     <label v-if="form.id" class="flex items-center gap-3"><input v-model="form.active" type="checkbox" class="check" name="active" /> Can be used on new lines</label>
     <div class="flex gap-3">
       <button class="button" :disabled="busy">Save</button>

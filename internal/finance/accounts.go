@@ -130,6 +130,8 @@ type Account struct {
 var accountTypes = []string{"general", "bank", "cash", "receivable", "payable", "inventory",
 	"received_not_invoiced", "fixed_asset", "accumulated_depreciation", "tax"}
 
+const usedForTax = "A tax code uses this account. Change the tax code first."
+
 // Accounts lists the accounts of a company.
 func Accounts(s *access.Session, companyID int32) ([]Account, error) {
 	rows, err := queries(s).ListAccounts(s.Context(), companyID)
@@ -196,6 +198,9 @@ func saveAccount(s *access.Session, companyID, id int32, a Account) error {
 			"accounts_type":                          "This account type does not fit the kind of the category. A receivable account, for example, needs an asset category.",
 			"accounts_posted":                        "This account has posted entries, so its category, type, currency and group setting cannot change.",
 			"posting_groups_account":                 "A group of customers, suppliers or bank accounts uses this account, so its type cannot change.",
+			"tax_codes_output_account":               usedForTax,
+			"tax_codes_input_account":                usedForTax,
+			"account_rules_account":                  "An account rule uses this account, so it cannot become a group.",
 			"accounts_group":                         "A group has no type or currency of its own and cannot be switched off.",
 		})
 	}
@@ -219,7 +224,10 @@ func RemoveAccount(s *access.Session, companyID, id int32) error {
 	row, err := q.DeleteAccount(s.Context(), financedb.DeleteAccountParams{CompanyID: companyID, AccountID: id})
 	if err != nil {
 		return explainRemoval(err, "account", map[string]string{
-			"accounts_parent": "There are other accounts in this group. Move or remove them first.",
+			"accounts_parent":          "There are other accounts in this group. Move or remove them first.",
+			"account_rules_account":    "An account rule uses this account. Change that rule first.",
+			"tax_codes_output_account": usedForTax,
+			"tax_codes_input_account":  usedForTax,
 		})
 	}
 	company, err := q.GetCompanyCode(s.Context(), companyID)

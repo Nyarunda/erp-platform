@@ -106,6 +106,40 @@ Open **Finance setup** and choose the company. Everything that steers its postin
 | Blocked | Must not have a value |
 | Optional | Has no rule here, also when a group above has one |
 
+Rules can also count for one **Document** only, such as a journal or a sales invoice. For the same account, such a rule comes before a rule for all documents.
+
+## Tax
+
+Open **Finance setup** and press **Tax**. No rate is built in, so finance staff add the tax codes of their country here. Changing them needs the permission **Manage finance setup**.
+
+1. On **Accounts**, add an account of the type **Tax** for tax on sales, and one for tax on purchases.
+2. Press **Add tax code**. An example for Kenya is VAT with 16%.
+3. Choose the kind and the accounts, and enter the rate with the day it starts.
+
+| Kind | Use it for |
+| --- | --- |
+| Taxed | A rate, which can also be 0% |
+| Exempt | What is outside the tax. It has no rate, but is still counted for the tax return |
+| Reverse charge | A purchase on which you owe the tax yourself, and take it back at the same time |
+
+**Comes back** says how much of the tax on purchases you can take back. The rest becomes part of the cost.
+
+**When a rate changes by law**, press **Change**, then **Add rate**, and enter the new rate with its first day. Everything from that day uses it, and nothing that is posted changes. A rate that a posted document used cannot be changed or removed.
+
+**Tax rules** say which code an invoice line gets. Start with one rule for sales and one for purchases without a group. For what is taxed in another way, press **Add tax group**, such as customers abroad or basic food. Give the group to the customer or supplier on its own page, or to a category on **Account rules**, and add a rule for the group. All companies share tax groups and categories, so changing those needs the permission for all companies.
+
+## Account rules
+
+These say which account the lines of an invoice or credit note post to. Invoices themselves come in the next version. You can already set up the rules and try them.
+
+1. Open **Finance setup** and press **Account rules**.
+2. Press **Add account rule**. Start with one for income and one for cost, without any condition.
+3. Add the exceptions. A rule can have a document, a group of customers or suppliers, a category of goods and services, and a dimension value, such as a branch.
+
+The rule with the most conditions that fit wins. With equally many, the highest **Priority** wins, and then the deepest dimension value. When two rules could tie, the second is refused and the message names the first. Give one of them a higher priority or another condition.
+
+Under **Try the rules**, choose a document, a customer or supplier and some lines, and press **Show what it posts**. It shows each account and amount, and which rule chose it. Nothing is saved.
+
 ## Journals
 
 A journal records what no other page does, such as a correction.
@@ -122,6 +156,10 @@ A journal records what no other page does, such as a correction.
 | Correct a posted journal | Open it, press **Reverse** and give a reason. This posts the opposite, and the first journal stays as it is. Then post the right one |
 | Post something like it again | Open it and press **Copy** |
 | Print a voucher to sign | Open it and press **Print** |
+
+### Tax on a journal line
+
+When the company has tax codes, each line on a G/L account has the column **Tax**. Choose a code under **On purchases** or **On sales**, and type the amount with the tax included. When you post, the system takes the tax out and adds a line for it. For example, rent of 1,160.00 with 16% VAT becomes 1,000.00 of rent and 160.00 of VAT. A copy starts again from the amount you typed. Lines from Excel have no tax, so choose it on the page after loading them.
 
 ### Lines from Excel
 

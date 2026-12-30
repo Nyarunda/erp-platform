@@ -74,7 +74,7 @@ A file named `queries.sql` in a module is turned into Go code by sqlc, in the fo
 | Period-end work | One run pattern for depreciation, deferrals, allocations, revaluation and provisions | Each run posts once and reverses as a whole | Recommended |
 | Currency revaluation | Restates each open item, no reversal next period | Every document shows its current value | Recommended, rules simulated |
 | Matching and tax returns | Link rows; the entries never change | Filed returns and matched items can be proved later | Recommended |
-| Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
+| Posting policies | One winner per line role: most conditions, then priority, then the deepest dimension value | Avoids large setup tables; ties are refused when saving | [Built](features/posting-policies/plan.md) |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Built in item 5. Rates and revaluation come in item 18 |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Built in item 7 |
 | Sign-in | Organisation code, email, password and a phone code for every user, in one step | A stolen password is not enough, and a wrong answer shows nothing | Built in item 2 |
@@ -153,4 +153,4 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 ## Not designed in detail yet
 
-Posting policy format, country tax rules, bank file formats, app installation and client-server deployment. Each gets its own feature spec.
+Country packs with ready tax codes, bank file formats, app installation and client-server deployment. Each gets its own feature spec.

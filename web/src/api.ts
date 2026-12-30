@@ -122,6 +122,8 @@ export interface SubType {
   plural: string
   /** The types of ledger account that its groups can use. */
   accountTypes: string[]
+  /** Its accounts can have a tax group. */
+  taxed: boolean
 }
 
 /** Says which ledger account its customers, suppliers or others post to. */
@@ -140,6 +142,8 @@ export interface SubAccount {
   code: string
   name: string
   active: boolean
+  /** What it has in common with others for tax, such as exports. */
+  taxGroupId: number | null
 }
 
 export interface SubAccounts {
@@ -213,6 +217,121 @@ export interface JournalLine {
   /** Only for an account in another currency than the company's. */
   currencyAmount: string
   valueIds: number[]
+  /** Its amount includes this tax. Only on a ledger account. */
+  tax: LineTax | null
+}
+
+export interface LineTax {
+  codeId: number
+  /** sales or purchases */
+  side: string
+}
+
+export interface TaxRate {
+  from: string
+  /** In percent, as text. */
+  rate: string
+  /** How much of the tax on purchases comes back, in percent. The rest is part of the cost. */
+  recoverable: string
+}
+
+export interface TaxCode {
+  id: number
+  code: string
+  name: string
+  /** taxed, exempt or reverse */
+  kind: string
+  outputAccountId: number | null
+  inputAccountId: number | null
+  active: boolean
+  /** Oldest first. */
+  rates: TaxRate[]
+}
+
+/** Which tax code counts for a document. An empty group fits all, and an empty code means no tax. */
+export interface TaxRule {
+  id: number
+  side: string
+  partyGroupId: number | null
+  itemGroupId: number | null
+  priority: number
+  taxCodeId: number | null
+}
+
+export interface TaxSetup {
+  /** line or document */
+  rounding: string
+  codes: TaxCode[]
+  rules: TaxRule[]
+}
+
+export interface TaxGroup {
+  id: number
+  /** party for customers and suppliers, item for goods and services */
+  kind: string
+  code: string
+  name: string
+}
+
+/** A category of goods and services. */
+export interface ItemCategory {
+  id: number
+  code: string
+  name: string
+  taxGroupId: number | null
+}
+
+/** What all companies share. */
+export interface ItemSetup {
+  taxGroups: TaxGroup[]
+  categories: ItemCategory[]
+}
+
+export interface DocumentType {
+  code: string
+  name: string
+  /** The type of account it is for, such as customer. */
+  party: string
+  side: string
+  /** What its lines are, such as income. Empty when its lines name their accounts. */
+  role: string
+  credit: boolean
+}
+
+export interface LineRole {
+  code: string
+  name: string
+  party: string
+  /** The kinds of account that fit. */
+  kinds: string[]
+}
+
+/** Which account a line of a document posts to. An empty condition fits everything. */
+export interface AccountRule {
+  id: number
+  role: string
+  document: string | null
+  groupId: number | null
+  categoryId: number | null
+  valueId: number | null
+  priority: number
+  accountId: number
+}
+
+export interface AccountRules {
+  documents: DocumentType[]
+  roles: LineRole[]
+  rules: AccountRule[]
+}
+
+/** A line that a document would post, and why. A debit is positive. */
+export interface BuiltLine {
+  accountName: string
+  /** The customer or supplier, on its own line. */
+  party: string
+  amount: string
+  why: string
+  values: number[] | null
 }
 
 export interface NewDraft extends JournalText {
@@ -274,6 +393,16 @@ export interface Entry {
   currencyAmount: string
   /** Added by the system to balance a branch. */
   automatic: boolean
+  tax: (LineTax & {
+    code: string
+    kind: string
+    /** Empty when exempt. */
+    rate: string | null
+    /** The amount before its tax was taken out. A debit is positive. */
+    typed: string
+  }) | null
+  /** The line whose tax this is. */
+  taxOf: number | null
   values: { id: number; dimension: string; column: number | null; code: string; name: string }[]
 }
 
@@ -346,6 +475,8 @@ export interface DimensionRule {
   /** An account or a group. Empty means all accounts. */
   accountId: number | null
   dimensionId: number
+  /** The kind of document it is for. Empty means all. */
+  document: string | null
   /** required, default, blocked, within or optional */
   rule: string
   valueId: number | null
@@ -359,6 +490,7 @@ export interface PostingRules {
   /** Whether the company has postings. */
   posted: boolean
   rules: DimensionRule[]
+  documents: DocumentType[]
 }
 
 export interface Activity {

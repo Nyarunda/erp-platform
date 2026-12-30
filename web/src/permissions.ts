@@ -12,7 +12,7 @@ export const permissionLabels: Record<string, { name: string; hint: string }> = 
   'journals.view': { name: 'See journals', hint: 'Read posted journals. Can be limited to one company, or to one branch or other value' },
   'journals.post': { name: 'Post journals', hint: 'Post and reverse journals, and keep drafts. Can be limited to one company, or to one branch or other value' },
   'journals.adjust': { name: 'Post adjustments', hint: 'Also post in a period that is set to adjusting. Can be limited to one company, or to one branch or other value' },
-  'posting.manage': { name: 'Manage finance setup', hint: 'Set the balancing dimension, the largest journal, the dimension rules, the groups of customers, suppliers and bank accounts, and the journal templates. Can be limited to one company' },
+  'posting.manage': { name: 'Manage finance setup', hint: 'Set the balancing dimension, the largest journal, the dimension rules, the groups of customers, suppliers and bank accounts, the tax codes, the account rules and the journal templates. Can be limited to one company, and then without the lists that all companies share' },
   'subaccounts.manage': { name: 'Manage customers, suppliers and bank accounts', hint: 'Add, change and remove them. Everyone who may see accounts can read them. Can be limited to one company' },
   'ledger.view': { name: 'See the ledger', hint: 'Read the trial balance and the ledger lines of every account. Can be limited to one company, or to one branch or other value' },
   'reports.view': { name: 'See statements', hint: 'Read the balance sheet, the income statement and the other statements. Opening the lines behind a figure also needs See the ledger. Can be limited to one company, or to one branch or other value' },

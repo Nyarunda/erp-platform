@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { call, type Entry, type Journal, type JournalRef } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import { dayName, money, newKey, shown, sum, today, toUnits } from '../journals'
+import { taxKinds, taxRateText } from '../tax'
 import { useAction } from '../useAction'
 import { useCompany } from '../useCompany'
 
@@ -24,6 +25,8 @@ const dimensions = computed(() => {
 })
 const valueOf = (e: Entry, dimension: string) => e.values.find((v) => v.dimension === dimension)?.name
 const total = (side: 'debit' | 'credit') => money(sum((journal.value?.entries ?? []).map((e) => toUnits(e[side]) ?? 0n)))
+const taxText = (t: NonNullable<Entry['tax']>) =>
+  [t.code, taxRateText(t.rate), t.kind === 'taxed' ? `${shown(t.typed.replace('-', ''))} with tax` : taxKinds[t.kind]?.name].filter(Boolean).join(', ')
 const amount = (text: string) => (toUnits(text) ? shown(text) : '')
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -114,6 +117,8 @@ async function reverse(j: Journal) {
             <td>
               <template v-if="e.sub">{{ e.sub.typeName }} <span class="font-medium">{{ e.sub.code }} {{ e.sub.name }}</span><span class="block text-xs text-muted-foreground">{{ e.account }}</span></template>
               <template v-else>{{ e.account }}</template> <span v-if="e.automatic" class="badge ml-1.5">Added automatically</span>
+              <span v-if="e.taxOf" class="badge ml-1.5">Tax of line {{ e.taxOf }}</span>
+              <span v-if="e.tax" class="block text-xs text-muted-foreground">{{ taxText(e.tax) }}</span>
             </td>
             <td>{{ e.note }}</td>
             <td v-for="d in dimensions" :key="d">{{ valueOf(e, d) }}</td>

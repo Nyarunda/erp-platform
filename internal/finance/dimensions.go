@@ -236,6 +236,7 @@ func RemoveValue(s *access.Session, id int32) error {
 			"dimension_values_parent":             "There are other values in this group. Move or remove them first.",
 			"dimension_combinations_first_value":  usedInCombination,
 			"dimension_combinations_second_value": usedInCombination,
+			"account_rules_value":                 "An account rule uses this value. Change that rule first.",
 			"role_assignments_value":              "The access of some users is limited to this value. Change those users first.",
 		})
 	}

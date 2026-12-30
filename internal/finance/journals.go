@@ -43,6 +43,14 @@ type JournalLine struct {
 	// CurrencyAmount is for an account that is kept in another currency than the company's.
 	CurrencyAmount string  `json:"currencyAmount"`
 	ValueIDs       []int32 `json:"valueIds"`
+	// Tax is for a ledger account. The amount then includes it, and posting splits it.
+	Tax *LineTax `json:"tax"`
+}
+
+// LineTax says how a typed line is taxed.
+type LineTax struct {
+	CodeID int32  `json:"codeId"`
+	Side   string `json:"side"` // sales or purchases
 }
 
 // NewJournal is a journal to post.
@@ -103,6 +111,18 @@ type Entry struct {
 	CurrencyAmount decimal.Decimal `json:"currencyAmount"`
 	Automatic      bool            `json:"automatic"` // added to balance a branch
 	Values         []EntryValue    `json:"values"`
+	Tax            *EntryTax       `json:"tax"`   // how this line was taxed, if it was
+	TaxOf          *int32          `json:"taxOf"` // the line whose tax this is, if it is tax
+}
+
+// EntryTax is the tax of a posted line, as it was at that moment.
+type EntryTax struct {
+	LineTax
+	Code string           `json:"code"`
+	Kind string           `json:"kind"`
+	Rate *decimal.Decimal `json:"rate"` // empty when exempt
+	// Typed is the amount of the line before its tax was taken out. A debit is positive.
+	Typed decimal.Decimal `json:"typed"`
 }
 
 // EntrySub names the customer, supplier or other account of a posted line.
@@ -180,21 +200,49 @@ func entries(s *access.Session, companyID int32, batchID int64, p access.Permiss
 	if err != nil {
 		return nil, err
 	}
+	taxes, err := q.ListTaxOfBatch(s.Context(), financedb.ListTaxOfBatchParams{CompanyID: companyID, BatchID: batchID})
+	if err != nil {
+		return nil, err
+	}
 	reach, everything := s.Reach(p, companyID)
 	list := []Entry{}
 	for _, e := range rows {
 		if !everything && !slices.ContainsFunc(e.ValueIds, func(v int32) bool { return slices.Contains(reach, v) }) {
 			continue
 		}
-		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, entrySub(e), e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}}
+		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, entrySub(e), e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}, nil, nil}
 		for _, v := range values {
 			if slices.Contains(e.ValueIds, v.ValueID) {
 				entry.Values = append(entry.Values, EntryValue{v.ValueID, v.Dimension, v.ColumnNo, v.Code, v.Name})
 			}
 		}
+		entry.Tax, entry.TaxOf = entryTax(e, taxes)
 		list = append(list, entry)
 	}
 	return list, nil
+}
+
+// entryTax finds how a line was taxed, or else the line whose tax it is.
+func entryTax(e financedb.ListEntriesRow, taxes []financedb.ListTaxOfBatchRow) (tax *EntryTax, of *int32) {
+	for _, t := range taxes {
+		if t.TaxLineNo != nil && *t.TaxLineNo == e.LineNo {
+			return nil, &t.LineNo
+		}
+		if t.LineNo != e.LineNo {
+			continue
+		}
+		if tax == nil { // under reverse charge, the side of the purchase comes first
+			tax = &EntryTax{LineTax: LineTax{t.TaxCodeID, purchases}, Code: t.Code, Kind: t.Kind, Typed: e.Debit.Sub(e.Credit)}
+			if t.Direction == outputTax {
+				tax.Side = sales
+			}
+			if t.Rate.Valid {
+				tax.Rate = &t.Rate.Decimal
+			}
+		}
+		tax.Typed = tax.Typed.Add(t.Amount)
+	}
+	return tax, nil
 }
 
 func entrySub(e financedb.ListEntriesRow) *EntrySub {
@@ -305,7 +353,7 @@ func postJournal(s *access.Session, companyID int32, key string, in NewJournal, 
 	if in.Description == "" {
 		return JournalRef{}, access.Refuse(access.Invalid, "Say what this journal is for.")
 	}
-	lines, err := postingLines(s, companyID, in.Lines)
+	lines, err := postingLines(s, companyID, in.Date, in.Lines)
 	if err != nil {
 		return JournalRef{}, err
 	}
@@ -364,8 +412,8 @@ func ReverseJournal(s *access.Session, companyID int32, id int64, in Reversal) (
 func post(s *access.Session, companyID int32, date string,
 	work func(q *financedb.Queries, class string) (int64, error), record func(ref JournalRef, company string) error,
 ) (JournalRef, error) {
-	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1900 || day.Year() > 2200 {
-		return JournalRef{}, access.Refuse(access.Invalid, "Choose a date.")
+	if err := checkDay(date); err != nil {
+		return JournalRef{}, err
 	}
 	q := queries(s)
 	if err := q.LimitPosting(s.Context()); err != nil {
@@ -428,22 +476,61 @@ func journalKey(key string) (string, error) {
 	return "journal:" + key, nil
 }
 
+// PostingLine is a line in the form that the posting service reads. A debit is positive.
+type PostingLine struct {
+	Account        int32        `json:"account,omitempty"`
+	SubAccount     int32        `json:"subAccount,omitempty"`
+	Amount         string       `json:"amount"`
+	Values         []int32      `json:"values"`
+	Note           string       `json:"note"`
+	Currency       *string      `json:"currency,omitempty"`
+	CurrencyAmount *string      `json:"currencyAmount,omitempty"`
+	Taxes          []PostingTax `json:"taxes,omitempty"`
+}
+
+// PostingTax is a tax of a line. The posting service checks it and records it for the return.
+type PostingTax struct {
+	Code           int32           `json:"code"`
+	Direction      string          `json:"direction"`
+	Line           *int            `json:"line,omitempty"` // that holds the amount; empty when it is nil
+	ValidFrom      *string         `json:"validFrom,omitempty"`
+	Base           decimal.Decimal `json:"base"`
+	Amount         decimal.Decimal `json:"amount"`
+	NotRecoverable decimal.Decimal `json:"notRecoverable"`
+}
+
+// addTax gives each line what is left without its tax, and appends the lines that hold the tax.
+// amounts has the amount, code and rate of each line.
+func addTax(lines []PostingLine, amounts []taxedAmount, included bool, currency, rounding string) []PostingLine {
+	out := slices.Clone(lines)
+	for i, split := range splitTax(amounts, included, decimalsOf(currency), rounding == "document") {
+		if amounts[i].code == nil {
+			continue
+		}
+		out[i].Amount = split.own.String()
+		for _, t := range split.taxes {
+			one := PostingTax{Code: amounts[i].code.ID, Direction: t.direction, Base: t.base, Amount: t.amount, NotRecoverable: t.notTaken}
+			if amounts[i].code.Kind != exempt {
+				one.ValidFrom = &amounts[i].rate.From
+			}
+			if !t.amount.IsZero() {
+				out = append(out, PostingLine{Account: amounts[i].code.account(t.direction), Amount: t.amount.String(), Values: lines[i].Values, Note: lines[i].Note})
+				number := len(out)
+				one.Line = &number
+			}
+			out[i].Taxes = append(out[i].Taxes, one)
+		}
+	}
+	return out
+}
+
 // postingLines writes the lines in the form that the posting service reads.
-func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]byte, error) {
+func postingLines(s *access.Session, companyID int32, date string, lines []JournalLine) ([]byte, error) {
 	accounts, err := lineAccounts(s, companyID, lines)
 	if err != nil {
 		return nil, err
 	}
-	type line struct {
-		Account        int32   `json:"account,omitempty"`
-		SubAccount     int32   `json:"subAccount,omitempty"`
-		Amount         string  `json:"amount"`
-		Values         []int32 `json:"values"`
-		Note           string  `json:"note"`
-		Currency       *string `json:"currency,omitempty"`
-		CurrencyAmount *string `json:"currencyAmount,omitempty"`
-	}
-	list := []line{}
+	list, amounts, anyTax := []PostingLine{}, []taxedAmount{}, false
 	for i, l := range lines {
 		if (l.Debit != "") == (l.Credit != "") {
 			return nil, access.Refuse(access.Invalid, "Line %d: enter either a debit or a credit.", i+1)
@@ -455,7 +542,7 @@ func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]by
 		if !amountFormat.MatchString(amount) || (l.CurrencyAmount != "" && !amountFormat.MatchString(l.CurrencyAmount)) {
 			return nil, access.Refuse(access.Invalid, "Line %d: enter amounts as plain numbers, such as 1250.50.", i+1)
 		}
-		one := line{Account: l.AccountID, Amount: sign + amount, Values: append([]int32{}, l.ValueIDs...), Note: l.Note}
+		one := PostingLine{Account: l.AccountID, Amount: sign + amount, Values: append([]int32{}, l.ValueIDs...), Note: l.Note}
 		account, known := accounts[subKey{l.Type, l.AccountID}]
 		if l.Type != "" {
 			kind, ok := findSubType(l.Type)
@@ -472,9 +559,76 @@ func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]by
 			other := sign + l.CurrencyAmount
 			one.Currency, one.CurrencyAmount = own, &other
 		}
-		list = append(list, one)
+		number, err := decimal.NewFromString(one.Amount)
+		if err != nil {
+			return nil, err
+		}
+		list, amounts, anyTax = append(list, one), append(amounts, taxedAmount{amount: number}), anyTax || l.Tax != nil
+	}
+	if anyTax {
+		if list, err = taxJournal(s, companyID, date, lines, list, amounts, accounts); err != nil {
+			return nil, err
+		}
 	}
 	return json.Marshal(list)
+}
+
+// taxJournal splits the lines that have a tax code.
+func taxJournal(s *access.Session, companyID int32, date string, typed []JournalLine, list []PostingLine, amounts []taxedAmount, accounts map[subKey]lineAccount) ([]PostingLine, error) {
+	if err := checkDay(date); err != nil {
+		return nil, err
+	}
+	setup, err := ReadTaxSetup(s, companyID)
+	if err != nil {
+		return nil, err
+	}
+	company, err := companyOf(s, companyID)
+	if err != nil {
+		return nil, err
+	}
+	for i, l := range typed {
+		if l.Tax == nil {
+			continue
+		}
+		if own := accounts[subKey{l.Type, l.AccountID}].currency; l.Type != "" || (own != nil && *own != company.Currency) {
+			return nil, access.Refuse(access.Invalid, "Line %d: only a G/L account in the company's currency can have tax.", i+1)
+		}
+		// The posting service refuses such an amount too, but the calculation would round it first.
+		if !amounts[i].amount.Equal(amounts[i].amount.Truncate(4)) {
+			return nil, access.Refuse(access.Invalid, "Line %d: an amount can have up to four decimals.", i+1)
+		}
+		code := setup.code(l.Tax.CodeID)
+		if code == nil {
+			return nil, access.Refuse(access.Invalid, "Line %d: choose a tax code.", i+1)
+		}
+		rate, err := code.on(l.Tax.Side, date)
+		if err != nil {
+			return nil, access.Refuse(access.Invalid, "Line %d: %s", i+1, err)
+		}
+		amounts[i].code, amounts[i].rate, amounts[i].side = code, rate, l.Tax.Side
+	}
+	return addTax(list, amounts, true, company.Currency, setup.Rounding), nil
+}
+
+func companyOf(s *access.Session, id int32) (access.Company, error) {
+	companies, err := s.Companies()
+	if err != nil {
+		return access.Company{}, err
+	}
+	for _, c := range companies {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return access.Company{}, access.Refuse(access.NotFound, "This company does not exist.")
+}
+
+// checkDay refuses a text that is not a date in our times.
+func checkDay(date string) error {
+	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1900 || day.Year() > 2200 {
+		return access.Refuse(access.Invalid, "Choose a date.")
+	}
+	return nil
 }
 
 func cleanJournal(j *JournalText) (err error) {
@@ -497,6 +651,9 @@ func cleanJournal(j *JournalText) (err error) {
 		}
 		if _, ok := findSubType(l.Type); l.Type != "" && !ok {
 			return errNoSubType
+		}
+		if l.Tax != nil && l.Tax.Side != sales && l.Tax.Side != purchases {
+			return access.Refuse(access.Invalid, "Line %d: choose whether the tax is for a sale or a purchase.", i+1)
 		}
 		if len(l.ValueIDs) > 100 {
 			return access.Refuse(access.Invalid, "Line %d has too many dimension values.", i+1)

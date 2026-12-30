@@ -258,6 +258,13 @@ func (p *person) fillFinance(value int32) {
 		  SELECT tenant_id, company_id, '{}', user_id, user_id FROM companies JOIN users USING (tenant_id);
 		INSERT INTO journal_batches (tenant_id, company_id, name, created_by) SELECT tenant_id, company_id, 'Batch', min(user_id) FROM companies JOIN users USING (tenant_id) GROUP BY 1, 2;
 		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies;
+		INSERT INTO tax_codes (tenant_id, company_id, code, name, kind) SELECT tenant_id, company_id, 'EXEMPT', 'Exempt', 'exempt' FROM companies;
+		INSERT INTO tax_rates SELECT tenant_id, company_id, tax_code_id, '2020-01-01', 0, 0 FROM tax_codes;
+		INSERT INTO tax_settings SELECT tenant_id, company_id, 'line' FROM companies;
+		INSERT INTO tax_groups (tenant_id, kind, code, name) SELECT tenant_id, 'item', 'FOOD', 'Food' FROM tenants;
+		INSERT INTO item_categories (tenant_id, code, name, tax_group_id) SELECT tenant_id, 'BREAD', 'Bread', tax_group_id FROM tax_groups;
+		INSERT INTO tax_rules (tenant_id, company_id, side, tax_code_id) SELECT tenant_id, company_id, 'sales', tax_code_id FROM tax_codes;
+		INSERT INTO account_rules (tenant_id, company_id, role, account_id) SELECT tenant_id, company_id, 'income', account_id FROM accounts WHERE code = '1000';
 		INSERT INTO reports (tenant_id, name, statement) SELECT tenant_id, 'Own', 'income' FROM tenants;
 		INSERT INTO report_versions (tenant_id, report_id, version, layout) SELECT tenant_id, report_id, 1, '{}' FROM reports WHERE name = 'Own';
 		INSERT INTO report_categories SELECT v.tenant_id, v.report_id, 1, c.category_id
@@ -274,9 +281,10 @@ func (p *person) fillFinance(value int32) {
 			"SELECT add_fiscal_year(company_id, '2026-07-01', 12) FROM companies",
 			"SELECT set_period_status(company_id, period_id, 'open', '') FROM periods WHERE starts = '2026-07-01'",
 			`SELECT post_batch(company_id, NULL, 'key', '2026-07-01', 'normal', 'journal', NULL, '', 'Fill', jsonb_build_array(
-				jsonb_build_object('account', account_id, 'amount', '1', 'values', jsonb_build_array(value_id)),
+				jsonb_build_object('account', account_id, 'amount', '1', 'values', jsonb_build_array(value_id), 'taxes', jsonb_build_array(
+					jsonb_build_object('code', tax_code_id, 'direction', 'input', 'base', '1', 'amount', '0', 'notRecoverable', '0'))),
 				jsonb_build_object('account', account_id, 'amount', '-1', 'values', jsonb_build_array(value_id))))
-				FROM accounts a, dimension_values WHERE a.code = '1000' AND value_id = ` + fmt.Sprint(value),
+				FROM accounts a JOIN tax_codes USING (tenant_id, company_id), dimension_values WHERE a.code = '1000' AND value_id = ` + fmt.Sprint(value),
 		} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
 				return fmt.Errorf("%s: %w", sql, err)
