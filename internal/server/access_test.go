@@ -31,6 +31,7 @@ type browser struct {
 	cookie  *http.Cookie
 	headers map[string]string
 	urls    testdb.URLs
+	users   *access.Service
 }
 
 func (b *browser) send(method, address string, in, out any) int {
@@ -74,7 +75,7 @@ func startSystem(t *testing.T) (*browser, string, testdb.URLs) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &browser{t: t, server: New(fakeDatabase{working}, users, fstest.MapFS{}), urls: urls}
+	b := &browser{t: t, server: New(fakeDatabase{working}, users, fstest.MapFS{}), urls: urls, users: users}
 	return b, b.organisation("alpha"), urls
 }
 
@@ -166,6 +167,17 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"POST /api/dimension-values": false, "PUT /api/dimension-values/1": false, "DELETE /api/dimension-values/1": false,
 	"GET /api/companies/1/years": false, "POST /api/companies/1/years": false, "DELETE /api/companies/1/years/1": false,
 	"PUT /api/companies/1/periods/1": false, "POST /api/companies/1/periods/1/reopen": false,
+
+	"GET /api/approval-setup": false, "POST /api/approval-flows": false, "PUT /api/approval-flows/1": false, "DELETE /api/approval-flows/1": false,
+	"PUT /api/approval-order": false, "PUT /api/approval-managers": false, "POST /api/approvals/1/approvers": false,
+}
+
+// personal is every address that any signed-in user may call, but that finds nothing for a user
+// without requests. The approval tests check who may use them.
+var personal = []string{
+	"GET /api/approvals", "GET /api/approvals/1", "POST /api/approvals/1/approve", "POST /api/approvals/1/reject", "POST /api/approvals/1/withdraw",
+	"GET /api/substitutes", "POST /api/substitutes", "DELETE /api/substitutes/1", "GET /api/colleagues",
+	"GET /api/notifications", "GET /api/notifications/unread", "POST /api/notifications/read",
 }
 
 // open is every address that works without a session.
@@ -173,7 +185,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go"} {
+	for _, name := range []string{"access.go", "finance.go", "approvals.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -183,12 +195,12 @@ func TestEveryAddressIsListed(t *testing.T) {
 	found := regexp.MustCompile(`mux\.HandleFunc\("([^"]+)"`).FindAllSubmatch(source, -1)
 	for _, match := range found {
 		address := strings.NewReplacer("{id}", "1", "{company}", "1").Replace(string(match[1]))
-		if _, ok := protected[address]; !ok && !slices.Contains(open, address) {
+		if _, ok := protected[address]; !ok && !slices.Contains(open, address) && !slices.Contains(personal, address) {
 			t.Errorf("%s is not in the list, so nothing tests who may use it", address)
 		}
 	}
-	if len(found) != len(protected)+len(open) {
-		t.Errorf("the server has %d addresses, the lists have %d", len(found), len(protected)+len(open))
+	if all := len(protected) + len(personal) + len(open); len(found) != all {
+		t.Errorf("the server has %d addresses, the lists have %d", len(found), all)
 	}
 }
 
@@ -215,6 +227,16 @@ func TestEveryAddressChecksAccess(t *testing.T) {
 		}
 		if status := jane.send(method, path, struct{}{}, nil); status != want {
 			t.Errorf("%s without a role: got %d, want %d", address, status, want)
+		}
+	}
+}
+
+func TestPersonalAddressesNeedASession(t *testing.T) {
+	b, _ := start(t)
+	for _, address := range personal {
+		method, path, _ := strings.Cut(address, " ")
+		if status := b.send(method, path, struct{}{}, nil); status != 401 {
+			t.Errorf("%s: got %d, want 401", address, status)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nyarunda/erp-platform/internal/access"
+	"github.com/nyarunda/erp-platform/internal/approval"
 	"github.com/nyarunda/erp-platform/internal/config"
 	"github.com/nyarunda/erp-platform/internal/database"
 	"github.com/nyarunda/erp-platform/internal/server"
@@ -84,6 +85,8 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	data, err := database.OpenClients(ctx, url)
 	if err != nil {
 		return err
@@ -105,9 +108,13 @@ func serve(ctx context.Context) error {
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("the server is running", "address", srv.Addr)
+	reminders := make(chan struct{})
+	go func() { defer close(reminders); sendReminders(ctx, users) }()
+	defer func() { <-reminders }() // before the databases close
 
 	select {
 	case err := <-failed:
+		stop()
 		return fmt.Errorf("start the server: %w", err)
 	case <-ctx.Done():
 	}
@@ -116,4 +123,28 @@ func serve(ctx context.Context) error {
 	stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return srv.Shutdown(stopCtx)
+}
+
+const (
+	firstReminders = time.Minute // after the start
+	reminderGap    = time.Hour
+)
+
+// sendReminders does the hourly work for approvals, until the server stops. Several servers can do
+// it side by side.
+func sendReminders(ctx context.Context, users *access.Service) {
+	next := time.NewTimer(firstReminders)
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+		}
+		err := users.EachTenant(ctx, func(w *access.Background) error { return approval.Remind(w) })
+		if err != nil && ctx.Err() == nil {
+			slog.Error("some reminders were not sent", "error", err)
+		}
+		next.Reset(reminderGap)
+	}
 }

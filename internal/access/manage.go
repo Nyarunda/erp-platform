@@ -170,6 +170,9 @@ func (s *Session) DeleteRole(id int32) error {
 		return err
 	}
 	if err := s.q.DeleteRole(s.ctx, id); err != nil {
+		for _, rule := range []string{"approval_flows_role", "approval_steps_role", "approval_step_approvers_role"} {
+			err = explain(err, rule, "An approval flow uses this role. Change the flow first.")
+		}
 		return explain(err, "role_assignments_tenant_id_role_id_fkey", "Some users still have this role. Give them another role first.")
 	}
 	return s.record("role.removed", "%s", role.Name)

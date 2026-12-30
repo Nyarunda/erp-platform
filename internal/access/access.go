@@ -34,6 +34,9 @@ const (
 	SeePeriods    Permission = "periods.view"
 	ManagePeriods Permission = "periods.manage"
 	ReopenPeriods Permission = "periods.reopen"
+
+	SeeApprovals    Permission = "approvals.view"
+	ManageApprovals Permission = "approvals.manage"
 )
 
 // permissions lists every permission, whether it can be limited to one company or to one
@@ -52,6 +55,8 @@ var permissions = map[Permission]struct {
 	SeePeriods:       {perCompany: true, perValue: true},
 	ManagePeriods:    {perCompany: true, includes: SeePeriods},
 	ReopenPeriods:    {perCompany: true, includes: SeePeriods},
+	SeeApprovals:     {perCompany: true},
+	ManageApprovals:  {includes: SeeApprovals},
 }
 
 // Place is where a permission counts: in one company or in all, and for one dimension value with
@@ -177,6 +182,9 @@ type Session struct {
 	grants []grant
 }
 
+// User is the number of the signed-in user, which counts only within the tenant.
+func (s *Session) User() int32 { return s.user.UserID }
+
 // Can reports whether the user has the permission in the whole place.
 func (s *Session) Can(p Permission, at Place) bool {
 	return slices.ContainsFunc(s.grants, func(g grant) bool { return g.covers(at) && g.allows(p) })
@@ -243,6 +251,8 @@ type Need struct {
 	// ChangesSetup makes the request wait for other changes to access and setup in the tenant,
 	// so that its own checks cannot be out of date.
 	ChangesSetup bool
+	// Automatic is a request that the page makes by itself. It does not keep the session alive.
+	Automatic bool
 }
 
 // InSession checks the session and the permission, then does the work, all in one transaction.
@@ -264,7 +274,7 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		if err != nil {
 			return err
 		}
-		if user.IsStale {
+		if user.IsStale && !need.Automatic {
 			if err := sc.q.TouchSession(ctx, hash); err != nil {
 				return err
 			}

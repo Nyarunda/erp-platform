@@ -48,6 +48,102 @@ type Activity struct {
 	Detail     string             `json:"detail"`
 }
 
+type ApprovalAnswer struct {
+	TenantID   int32              `json:"tenant_id"`
+	RequestID  int32              `json:"request_id"`
+	StepNo     int32              `json:"step_no"`
+	UserID     int32              `json:"user_id"`
+	ForUserID  pgtype.Int4        `json:"for_user_id"`
+	IsApproval bool               `json:"is_approval"`
+	Comment    string             `json:"comment"`
+	AnsweredAt pgtype.Timestamptz `json:"answered_at"`
+}
+
+type ApprovalFlow struct {
+	TenantID     int32               `json:"tenant_id"`
+	FlowID       int32               `json:"flow_id"`
+	Kind         string              `json:"kind"`
+	Name         string              `json:"name"`
+	Place        int32               `json:"place"`
+	IsActive     bool                `json:"is_active"`
+	AllowOwn     bool                `json:"allow_own"`
+	CompanyID    pgtype.Int4         `json:"company_id"`
+	AmountFrom   decimal.NullDecimal `json:"amount_from"`
+	AmountBelow  decimal.NullDecimal `json:"amount_below"`
+	ValueID      pgtype.Int4         `json:"value_id"`
+	SenderRoleID pgtype.Int4         `json:"sender_role_id"`
+}
+
+type ApprovalRequest struct {
+	TenantID    int32              `json:"tenant_id"`
+	RequestID   int32              `json:"request_id"`
+	Kind        string             `json:"kind"`
+	CompanyID   int32              `json:"company_id"`
+	DocumentID  string             `json:"document_id"`
+	Title       string             `json:"title"`
+	Amount      decimal.Decimal    `json:"amount"`
+	Currency    string             `json:"currency"`
+	Places      []byte             `json:"places"`
+	Picture     []byte             `json:"picture"`
+	ContentHash []byte             `json:"content_hash"`
+	Note        string             `json:"note"`
+	FlowName    string             `json:"flow_name"`
+	AllowOwn    bool               `json:"allow_own"`
+	SenderID    int32              `json:"sender_id"`
+	PreparedBy  []int32            `json:"prepared_by"`
+	SentAt      pgtype.Timestamptz `json:"sent_at"`
+	Status      string             `json:"status"`
+	StepNo      int32              `json:"step_no"`
+	StepSince   pgtype.Timestamptz `json:"step_since"`
+	RemindedAt  pgtype.Timestamptz `json:"reminded_at"`
+	EndedAt     pgtype.Timestamptz `json:"ended_at"`
+	Result      string             `json:"result"`
+}
+
+type ApprovalRequestApprover struct {
+	TenantID   int32              `json:"tenant_id"`
+	ApproverID int32              `json:"approver_id"`
+	RequestID  int32              `json:"request_id"`
+	StepNo     int32              `json:"step_no"`
+	UserID     pgtype.Int4        `json:"user_id"`
+	RoleID     pgtype.Int4        `json:"role_id"`
+	RoleName   pgtype.Text        `json:"role_name"`
+	AfterDays  int32              `json:"after_days"`
+	NotifiedAt pgtype.Timestamptz `json:"notified_at"`
+}
+
+type ApprovalRequestStep struct {
+	TenantID   int32       `json:"tenant_id"`
+	RequestID  int32       `json:"request_id"`
+	StepNo     int32       `json:"step_no"`
+	Name       string      `json:"name"`
+	Needed     int32       `json:"needed"`
+	RemindDays pgtype.Int4 `json:"remind_days"`
+}
+
+type ApprovalStep struct {
+	TenantID     int32               `json:"tenant_id"`
+	FlowID       int32               `json:"flow_id"`
+	StepNo       int32               `json:"step_no"`
+	Name         string              `json:"name"`
+	Needed       int32               `json:"needed"`
+	RemindDays   pgtype.Int4         `json:"remind_days"`
+	AmountFrom   decimal.NullDecimal `json:"amount_from"`
+	AmountBelow  decimal.NullDecimal `json:"amount_below"`
+	ValueID      pgtype.Int4         `json:"value_id"`
+	SenderRoleID pgtype.Int4         `json:"sender_role_id"`
+}
+
+type ApprovalStepApprover struct {
+	TenantID   int32       `json:"tenant_id"`
+	ApproverID int32       `json:"approver_id"`
+	FlowID     int32       `json:"flow_id"`
+	StepNo     int32       `json:"step_no"`
+	UserID     pgtype.Int4 `json:"user_id"`
+	RoleID     pgtype.Int4 `json:"role_id"`
+	AfterDays  int32       `json:"after_days"`
+}
+
 type Company struct {
 	TenantID  int32  `json:"tenant_id"`
 	CompanyID int32  `json:"company_id"`
@@ -103,6 +199,18 @@ type FiscalYear struct {
 	Ends      pgtype.Date `json:"ends"`
 }
 
+type Notification struct {
+	TenantID       int32              `json:"tenant_id"`
+	NotificationID int64              `json:"notification_id"`
+	UserID         int32              `json:"user_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	Subject        string             `json:"subject"`
+	Title          string             `json:"title"`
+	Detail         string             `json:"detail"`
+	Link           string             `json:"link"`
+	ReadAt         pgtype.Timestamptz `json:"read_at"`
+}
+
 type Period struct {
 	TenantID  int32       `json:"tenant_id"`
 	CompanyID int32       `json:"company_id"`
@@ -144,6 +252,15 @@ type Session struct {
 	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
 }
 
+type Substitute struct {
+	TenantID     int32              `json:"tenant_id"`
+	AbsenceID    int32              `json:"absence_id"`
+	UserID       int32              `json:"user_id"`
+	SubstituteID int32              `json:"substitute_id"`
+	StartsAt     pgtype.Timestamptz `json:"starts_at"`
+	EndsAt       pgtype.Timestamptz `json:"ends_at"`
+}
+
 type Tenant struct {
 	TenantID  int32              `json:"tenant_id"`
 	Code      string             `json:"code"`
@@ -173,4 +290,10 @@ type User struct {
 	SetupExpiresAt pgtype.Timestamptz `json:"setup_expires_at"`
 	FailedAttempts int32              `json:"failed_attempts"`
 	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
+}
+
+type UserManager struct {
+	TenantID  int32 `json:"tenant_id"`
+	UserID    int32 `json:"user_id"`
+	ManagerID int32 `json:"manager_id"`
 }
