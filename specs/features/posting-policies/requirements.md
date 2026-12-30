@@ -38,7 +38,7 @@ Someone who enters an invoice should not need to know which income account or ta
 ### Which rule wins
 
 12. The rule with the most conditions. Then the higher priority. Then, for two values of one dimension, the one deeper in the tree.
-13. A tie is refused when it is saved, and the message names the other rule. Two rules tie when one document can fit both and nothing above decides. Moving a dimension value is refused too when it would make a tie.
+13. A tie is refused when it is saved, and the message names the other rule. Two rules tie when one document can fit both and nothing above decides. Moving a dimension value never makes a tie: of two values that fit one line, the deeper one wins wherever they stand.
 14. **Try the rules** shows what a document would post: every line, its account, and the rule that chose it. It posts nothing.
 
 ### Tax on journals

@@ -10,7 +10,7 @@
 | 6 | A tax record that differs from its line, rate, or account | A program sends it to the posting service | It is refused | `TestTaxEntriesFitTheLedger` |
 | 7 | A posted journal with tax | It is reversed, or copied | The reversal has the opposite tax. The copy has the amounts as they were typed | `TestTaxOnJournals`, `journals.test.ts` |
 | 8 | Two rules that one document can fit equally | The second is saved | It is refused and names the first. With another priority it is saved | `TestTiesAreRefused`, user script 2 |
-| 9 | Rules for two values, one of which is moved into the other | The move makes a tie | It is refused | `TestTiesAreRefused` |
+| 9 | Rules for two values of one dimension with the same priority | One value is moved to another place in the tree | There is still one winner | `TestTiesAreRefused` |
 | 10 | Random rules without ties | Any document is tried | Exactly one rule wins, whatever the order of the rules | `TestOneWinner` |
 | 11 | Rules for income, cost and tax | A document is tried | Each line shows its account and rule, and the lines post as they are | `TestTryTheRules`, user script 2 |
 | 12 | No rule that fits | A document is tried | It is refused, and says which rule is missing | `TestTryTheRules` |

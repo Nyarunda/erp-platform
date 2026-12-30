@@ -12,7 +12,7 @@
    "steps": ["On Account rules, add a category of goods and services, such as Repairs",
     "Add a rule: Income goes to the first income account. Add a second rule for the category Repairs with the second income account",
     "On Tax, add a rule for sales with the code VAT",
-    "On Account rules, under Try the rules, choose Sales invoice, the customer, the category Repairs and an amount of 1000. Press Try",
+    "On Account rules, under Try the rules, choose Sales invoice, the customer, the category Repairs and an amount of 1000. Press Show what it posts",
     "Add one more rule for the same category with another account"],
    "expected": "The try-out shows the customer, the income account for repairs and the VAT, and says which rule chose each. The last rule is refused, and the message names the rule it ties with",
    "covers": ["acceptance 8", "acceptance 11"]}

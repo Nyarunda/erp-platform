@@ -35,4 +35,4 @@
 ## Risks
 
 - **`post_batch` is copied whole into the migration**, as before, because PostgreSQL cannot change a part of a function. The old tests run on the new version.
-- **A tie that appears later**, when the tree of a dimension changes. Moving a value checks the rules of every company.
+- **A tie that appears later**, when the tree of a dimension changes. It cannot happen: two rules with different values of one dimension either never fit the same line, or one value is inside the other and wins. So moving a value needs no check.

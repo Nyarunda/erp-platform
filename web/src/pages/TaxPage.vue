@@ -51,6 +51,7 @@ const rateLine = (r: TaxRate) => `${taxRateText(r.rate)} from ${dayName(r.from)}
 const newRate = (): TaxRate => ({ from: today(), rate: '', recoverable: '100' })
 function editCode(c?: TaxCode) {
   error.value = ''
+  rule.value = undefined
   code.value = c
     ? { ...c, rates: c.rates.map((r) => ({ ...r })) }
     : { id: 0, code: '', name: '', kind: 'taxed', outputAccountId: null, inputAccountId: null, active: true, rates: [newRate()] }
@@ -61,7 +62,12 @@ function setKind(c: TaxCode) {
 }
 function editRule(r?: TaxRule) {
   error.value = ''
+  code.value = undefined
   rule.value = r ? { ...r } : { id: 0, side: 'sales', partyGroupId: null, itemGroupId: null, priority: 0, taxCodeId: setup.value!.codes.find((c) => c.active)?.id ?? null }
+}
+function cancel() {
+  error.value = ''
+  code.value = rule.value = undefined
 }
 const change = (method: string, what: string, id: number, done: string, body?: unknown) =>
   run(async () => {
@@ -81,7 +87,7 @@ const save = (what: string, one: TaxCode | TaxRule, done: string) => change(one.
     <select v-model="companyId" class="input" name="company" :disabled="busy"><option v-for="c in companies" :key="c.id" :value="c.id">{{ c.name }}</option></select>
   </label>
   <p v-else class="hint mt-6">Each company has its own tax codes, and there are no companies yet.</p>
-  <ErrorNote :text="error" />
+  <ErrorNote v-if="!rule" :text="error" />
 
   <template v-if="setup">
     <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -136,7 +142,7 @@ const save = (what: string, one: TaxCode | TaxRule, done: string) => change(one.
       <label v-if="code.id" class="flex items-center gap-3"><input v-model="code.active" type="checkbox" class="check" name="active" /> Can be used on new documents</label>
       <div class="flex gap-3">
         <button class="button" :disabled="busy">Save</button>
-        <button type="button" class="button-plain" @click="code = undefined">Cancel</button>
+        <button type="button" class="button-plain" @click="cancel">Cancel</button>
       </div>
     </form>
     <p v-if="!setup.codes.length && !code" class="hint mt-4">There are no tax codes yet, so nothing is taxed.</p>
@@ -167,6 +173,7 @@ const save = (what: string, one: TaxCode | TaxRule, done: string) => change(one.
     </div>
     <form v-if="rule" class="card my-4 space-y-4" @submit.prevent="save('tax-rules', rule, 'Tax rule saved')">
       <h3 class="section-title">{{ rule.id ? 'Change tax rule' : 'New tax rule' }}</h3>
+      <ErrorNote :text="error" />
       <div class="grid gap-4 sm:grid-cols-3">
         <label class="label">
           For tax
@@ -200,7 +207,7 @@ const save = (what: string, one: TaxCode | TaxRule, done: string) => change(one.
       </div>
       <div class="flex gap-3">
         <button class="button" :disabled="busy">Save</button>
-        <button type="button" class="button-plain" @click="rule = undefined">Cancel</button>
+        <button type="button" class="button-plain" @click="cancel">Cancel</button>
       </div>
     </form>
     <p v-if="!rules.length && !rule" class="hint mt-4">There are no tax rules yet, so invoices are without tax. A journal line can still name a tax code.</p>

@@ -62,6 +62,10 @@ function edit(rule?: AccountRule) {
   error.value = ''
   form.value = rule ? { ...rule } : { id: 0, role: setup.value!.roles[0]!.code, document: null, groupId: null, categoryId: null, valueId: null, priority: 0, accountId: 0 }
 }
+function cancel() {
+  error.value = ''
+  form.value = undefined
+}
 const change = (method: string, id: number, done: string, body?: AccountRule) =>
   run(async () => {
     await call(method, `companies/${companyId.value}/account-rules${id ? `/${id}` : ''}`, body)
@@ -161,7 +165,7 @@ const tryRules = (t: NonNullable<typeof test.value>) =>
       </label>
       <div class="flex gap-3">
         <button class="button" :disabled="busy || !form.accountId">Save</button>
-        <button type="button" class="button-plain" @click="form = undefined">Cancel</button>
+        <button type="button" class="button-plain" @click="cancel">Cancel</button>
       </div>
     </form>
     <p v-if="!rules.length && !form" class="hint mt-4">There are no rules yet. Start with one for income and one for costs without any condition, and add the exceptions after that.</p>

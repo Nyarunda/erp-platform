@@ -28,13 +28,13 @@ All of this is built, tested and on `main`. The right column is for the owner, a
 | Item 5a, [approvals, substitutes and notifications](features/approvals/requirements.md), asked for by the owner on 30 December 2026. Journals use it first | The four [user scripts](features/approvals/user-tests.json), and the [open questions](features/approvals/requirements.md#open-questions) |
 | [Account types on journal lines](features/account-types/requirements.md): customers, suppliers and bank accounts, asked for by the owner on 30 December 2026. Taken forward from items 9 and 16 | The three [user scripts](features/account-types/user-tests.json), and the [open question](features/account-types/requirements.md#open-questions) |
 | Item 7, [report engine and common statements](features/report-engine/requirements.md) | The three [user scripts](features/report-engine/user-tests.json), and the [open questions](features/report-engine/requirements.md#open-questions) |
+| Item 8, [posting policies and tax codes](features/posting-policies/requirements.md) | The two [user scripts](features/posting-policies/user-tests.json), and the [open questions](features/posting-policies/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code, a tie between two rules is refused when saving, and a new rate changes no posted document |
 | 9 | Invoices and open items, on the customers and suppliers that exist already | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
 | 10 | Payments and matching, on the bank accounts that exist already | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people through the approval engine |
 | 11 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
@@ -49,17 +49,20 @@ All of this is built, tested and on `main`. The right column is for the owner, a
 | 20 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
 | 21 | Opening balances | The last step before the first client | A client's old balances load, and the opening clearing account ends at nil |
 
-The setup screens for each area are part of its feature. So is its [period lock](../docs/finance/processes.md#period-locks), starting with item 9. Items 1 to 21 together are the first release. The tests for items 8 to 21 start from the list [accepted when](../docs/finance/processes.md#accepted-when).
+The setup screens for each area are part of its feature. So is its [period lock](../docs/finance/processes.md#period-locks), starting with item 9. Items 1 to 21 together are the first release. The tests for items 9 to 21 start from the list [accepted when](../docs/finance/processes.md#accepted-when).
 
 ### What the features built along the way change
 
 | Item | What exists already | What is left for it |
 | --- | --- | --- |
-| 8 | [Groups](features/account-types/requirements.md#setup) choose the control account of a customer, supplier or bank account. [Dimension rules](features/posting-and-journals/requirements.md#dimension-rules-and-the-balancing-dimension) set defaults for each account | Policies choose the other accounts of a document. Do not choose the control account a second time. Add dimension rules by type of document |
+| 9 | [Account rules, tax codes and tax rules](features/posting-policies/requirements.md). `BuildDocument` turns an invoice or credit note into ledger lines, and **Try the rules** shows them | The documents themselves, their numbers and pages. Post what `BuildDocument` returns with `post_batch`. Let users change the account or tax code on a line, and use a tax date of its own |
 | 9 | Customers and suppliers for each company, with their balance on the ledger line itself | Addresses, tax numbers, terms and credit limits; one shared record for someone who is both customer and supplier; usual dimension values; open items and ageing; a search on the server for long lists |
 | 9, 10, 13 | The [approval engine](features/approvals/plan.md#how-a-module-uses-it), with substitutes, reminders and notifications | Register the document type and call the engine. A payment batch, an order and later documents need no approval code of their own |
+| 10 | Tax codes and `tax_entries` | [Withholding tax](../docs/finance/processes.md#withholding-tax), which item 8 left out, and tax that is due only when cash is paid, when a country needs it |
 | 10, 16 | Bank accounts as records, also in another currency | Payments and statement lines point to them. Do not add a second list |
 | 9, 11 | Order of dimensions, and combinations that are not allowed. Both count for every module | Usual dimension values on customers, suppliers and items |
+| 11 | Categories of goods and services with a tax group, shared by all companies. Account rules use them | Items get one of these categories. Do not add a second list. Add account rules for stock and cost of sales as new line roles |
+| 17 | Every posted tax is in `tax_entries` with its base, rate, code and date | The return, its settlement, and a page that compares the entries with the tax accounts |
 | 14, 18 | Journal templates and batches, and the shared progress window | Recurring and reversing journals as runs. Templates never post by themselves |
 | 15 | Statements with versioned rows and columns. A column says which period it shows | A column that shows budget or commitments instead of actual figures |
 | 20 | The [statements](features/report-engine/plan.md), without a button to issue one. `post_batch` refuses the class for closing a year, and `gl_batches.posted_xid` is stored for issued reports | A function that closes and reopens a year. Solve the [restore problem](features/posting-and-journals/plan.md#risks) of `posted_xid` first |
@@ -82,7 +85,7 @@ Add each to the feature that needs it, or ask the owner: figures and tasks on th
 
 ## Before the first real client goes live
 
-The hosting feature brings most of these. It can be built at any time before go-live, next to items 8 to 21.
+The hosting feature brings most of these. It can be built at any time before go-live, next to items 9 to 21.
 
 | Needed | Why |
 | --- | --- |
@@ -118,7 +121,7 @@ Work goes on with the recommendation until the owner answers. Ask again before t
 | Question | Recommendation | Needed before |
 | --- | --- | --- |
 | Must a reversal be approved when approvals are on? | No. It needs a reason and is recorded | A client switches approvals on |
-| Is Kenya the main market? | Yes, so shillings, M-Pesa and KRA rules come first | Item 8, for tax |
+| Is Kenya the main market? | Yes, so shillings, M-Pesa and KRA rules come first. Item 8 went on without the answer: no rate is built in, and the guide shows VAT of 16% as an example | Item 17, for the tax return |
 | Which accounting standard? | A general layout first, then the first client's | Country layouts |
 | Average cost for stock? | Weighted average for each location, and no negative stock | Item 12 |
 
