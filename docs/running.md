@@ -2,7 +2,7 @@
 
 These steps are for development on your own computer. Installing on real servers gets its own feature.
 
-You need Go 1.27, Node.js 22.12 or newer, and Docker.
+You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
 
 ## Start it
 

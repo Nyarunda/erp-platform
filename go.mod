@@ -1,6 +1,6 @@
 module github.com/nyarunda/erp-platform
 
-go 1.27.0
+go 1.27.5
 
 ignore ./web/node_modules
 
