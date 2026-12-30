@@ -20,15 +20,20 @@ const batches = ref<JournalBatch[]>([])
 const alone = computed(() => drafts.value.filter((d) => !d.batchId))
 const newBatch = ref<string>()
 const toasts = useToasts()
+/** Whether some journals of this company need approval. */
+const approval = ref(false)
 
 const address = (id?: number | string) => ({ path: `/journals${id ? `/${id}` : ''}`, query: { company: companyId.value } })
 
 const loadDrafts = async () => {
   if (!may('journals.post')) return
-  ;[drafts.value, batches.value] = await Promise.all([
+  let state: { on: boolean }
+  ;[drafts.value, batches.value, state] = await Promise.all([
     call<Draft[]>('GET', `companies/${companyId.value}/journal-drafts`),
     call<JournalBatch[]>('GET', `companies/${companyId.value}/journal-batches`),
+    call<{ on: boolean }>('GET', `companies/${companyId.value}/journal-approval`),
   ])
+  approval.value = state.on
 }
 const load = async () => {
   const [rows] = await Promise.all([call<Journal[]>('GET', `companies/${companyId.value}/journals`), loadDrafts()])
@@ -67,6 +72,10 @@ const renameBatch = (b: JournalBatch, name: string) => change('PUT', `journal-ba
 const removeBatch = (b: JournalBatch) => change('DELETE', `journal-batches/${b.id}`, `Batch ${b.name} removed`)
 const removeDraft = (d: Draft) => change('DELETE', `journal-drafts/${d.id}`, 'Draft removed')
 
+function sentForApproval(count: number) {
+  toasts.show(count === 1 ? '1 journal sent for approval' : count ? `${count} journals sent for approval` : 'No journal of this batch was sent for approval')
+  void run(loadDrafts)
+}
 function posted(count: number) {
   if (count) toasts.show(count === 1 ? '1 journal posted' : `${count} journals posted`)
   void run(load)
@@ -101,8 +110,8 @@ function posted(count: number) {
       <button type="button" class="button-plain" @click="newBatch = undefined">Cancel</button>
     </form>
     <JournalBatchCard
-      v-for="b in batches" :key="b.id" :batch="b" :drafts="drafts.filter((d) => d.batchId === b.id)" :company-id="companyId!" :currency="company?.currency" :busy="busy"
-      @rename="renameBatch(b, $event)" @remove="removeBatch(b)" @remove-draft="removeDraft" @posted="posted"
+      v-for="b in batches" :key="b.id" :batch="b" :drafts="drafts.filter((d) => d.batchId === b.id)" :company-id="companyId!" :currency="company?.currency" :busy="busy" :approval="approval"
+      @rename="renameBatch(b, $event)" @remove="removeBatch(b)" @remove-draft="removeDraft" @posted="posted" @sent="sentForApproval"
     />
     <div v-if="alone.length" class="card overflow-x-auto p-0!">
       <DraftTable :drafts="alone" :company-id="companyId!" :currency="company?.currency" :busy="busy" @remove="removeDraft" />

@@ -20,6 +20,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | [Journal templates, batches and progress](features/journal-batches/requirements.md), asked for by the owner | The three [user scripts](features/journal-batches/user-tests.json) |
 | [Dimension order and combinations](features/dimension-combinations/requirements.md), asked for by the owner on 30 December 2026 | The two [user scripts](features/dimension-combinations/user-tests.json), and the [open question](features/dimension-combinations/requirements.md#open-questions) |
 | [Journals from Excel, vouchers and more checks](features/journal-files-and-checks/requirements.md), asked for by the owner | The three [user scripts](features/journal-files-and-checks/user-tests.json) |
+| Item 5a, [approvals, substitutes and notifications](features/approvals/requirements.md), asked for by the owner on 30 December 2026. Journals use it first | The four [user scripts](features/approvals/user-tests.json), and the [open questions](features/approvals/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order
@@ -30,10 +31,10 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |
 | 9 | Invoices and open items | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
-| 10 | Payments and matching | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people |
+| 10 | Payments and matching | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people through the approval engine |
 | 11 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
 | 12 | Inventory | Procurement needs somewhere to receive goods | Stock is received, issued, transferred and counted, and its value equals the ledger |
-| 13 | Procurement | Joins items, stock and payables | A request becomes an order, receipt, matched invoice and payment |
+| 13 | Procurement | Joins items, stock and payables | A request becomes an approved order, receipt, matched invoice and payment |
 | 14 | Period-end runs, with fixed assets first | One pattern serves depreciation and every later run | A bought asset is depreciated each month and sold, and the register equals the ledger |
 | 15 | Budgets and spending control | Needs actual costs and orders to compare | An order above the available budget is stopped, and one report shows budget, actual, commitments and available |
 | 16 | Bank matching | Needed before a client goes live | A statement is imported and matched, and the difference is nil |
@@ -54,6 +55,7 @@ The setup screens for each area are part of its feature. So is its [period lock]
 - Trade between own companies
 - Cash forecast, staff expense claims, asset maintenance, and electronic invoicing by country
 - IFRS 18 and country statement layouts
+- Notifications by email. See [what it needs](features/approvals/requirements.md#what-email-would-need)
 - Scheduled reports by email
 - Client-server installer and hosting, with HTTPS, the real network address of each user, scheduled backups of every client's database, connection limits, and a separate database password for each client. All of this is needed before the first real client goes live
 

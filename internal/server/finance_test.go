@@ -88,7 +88,7 @@ func (b *browser) colleague(name string, company, value *int32, permissions ...a
 	if status := b.send("POST", "/api/users", in, &added); status != 200 {
 		b.t.Fatalf("add %s: %d", name, status)
 	}
-	other := &browser{t: b.t, server: b.server, urls: b.urls}
+	other := &browser{t: b.t, server: b.server, urls: b.urls, users: b.users}
 	other.setUp(added.Token)
 	return other
 }
