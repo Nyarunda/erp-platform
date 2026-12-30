@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { call, type Account, type Dimension, type DimensionRule, type PostingRules } from '../api'
+import { useRouter } from 'vue-router'
+import { call, type Account, type Dimension, type DimensionRule, type JournalTemplate, type PostingRules } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import RowActions from '../components/RowActions.vue'
 import { plain, ruleWords, shown } from '../journals'
+import { useSession } from '../stores/session'
 import { indent, inOrder } from '../tree'
 import { useAction } from '../useAction'
 import { useCompany } from '../useCompany'
@@ -15,8 +17,23 @@ const accounts = ref<Account[]>([])
 const dimensions = ref<Dimension[]>([])
 const rules = ref<DimensionRule[]>()
 const settings = ref({ dimensionId: null as number | null, clearingAccountId: null as number | null, limit: '' })
-const saved = ref(false)
+const stored = ref<PostingRules>()
+const templates = ref<JournalTemplate[]>([])
+const reason = ref('')
+/** A company with postings must say why it changes how they balance. */
+const needsReason = computed(() => !!stored.value?.posted
+  && (settings.value.dimensionId !== (stored.value.balancing?.dimensionId ?? null)
+    || (!!settings.value.dimensionId && settings.value.clearingAccountId !== (stored.value.balancing?.clearingAccountId ?? null))))
 const form = ref<DimensionRule>()
+const router = useRouter()
+const session = useSession()
+/** Setup that has its own page. Add a line here with each new one. */
+const otherPages = [
+  { path: '/accounts', name: 'Accounts', hint: 'The chart of accounts of the company', permission: 'accounts.view' },
+  { path: '/categories', name: 'Categories', hint: 'How accounts are grouped in reports', permission: 'accounts.view' },
+  { path: '/dimensions', name: 'Dimensions', hint: 'What you compare results by, such as branch', permission: 'accounts.view' },
+  { path: '/periods', name: 'Periods', hint: 'Fiscal years, and which months are open', permission: 'periods.view' },
+].filter((p) => session.canIn(p.permission))
 const mayChange = computed(() => may('posting.manage'))
 
 const clearingAccounts = computed(() =>
@@ -32,12 +49,16 @@ const valueName = (r: DimensionRule) => dimensions.value.flatMap((d) => d.values
 
 const load = async () => {
   const from = `companies/${companyId.value}`
-  const [a, d, r] = await Promise.all([
+  const [a, d, r, t] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`), call<Dimension[]>('GET', 'dimensions'), call<PostingRules>('GET', `${from}/posting-rules`),
+    call<JournalTemplate[]>('GET', `${from}/journal-templates`),
   ])
   accounts.value = a
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
   rules.value = r.rules
+  stored.value = r
+  templates.value = t
+  reason.value = ''
   settings.value = {
     dimensionId: r.balancing?.dimensionId ?? null,
     clearingAccountId: r.balancing?.clearingAccountId ?? null,
@@ -49,22 +70,21 @@ watch(
   () => {
     form.value = undefined
     rules.value = undefined
-    saved.value = false
     if (companyId.value !== undefined) void run(load)
   },
   { immediate: true },
 )
 
-const saveSettings = async () => {
-  saved.value = false
+const saveSettings = () => {
   const { dimensionId, clearingAccountId, limit } = settings.value
-  saved.value = await run(async () => {
+  return run(async () => {
     await call('PUT', `companies/${companyId.value}/posting-rules`, {
       balancing: dimensionId ? { dimensionId, clearingAccountId } : null,
       journalLimit: limit.trim() ? plain(limit) : null,
+      reason: reason.value,
     })
     await load()
-  })
+  }, 'Settings saved')
 }
 
 function edit(rule?: DimensionRule) {
@@ -77,13 +97,23 @@ const change = (method: string, id: number, body?: DimensionRule) =>
     await call(method, `companies/${companyId.value}/dimension-rules${id ? `/${id}` : ''}`, body)
     form.value = undefined
     await load()
-  })
+  }, method === 'DELETE' ? 'Rule removed' : 'Rule saved')
+/** The journal page is also where a template is changed. */
+function changeTemplate(t: JournalTemplate) {
+  if (may('journals.post')) void router.push({ path: '/journals/new', query: { company: companyId.value, template: t.id } })
+  else error.value = 'To change a template, you also need the permission Post journals.'
+}
+const removeTemplate = (t: JournalTemplate) =>
+  run(async () => {
+    await call('DELETE', `companies/${companyId.value}/journal-templates/${t.id}`)
+    await load()
+  }, `Template ${t.name} removed`)
 const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, valueId: needsValue(r.rule) ? r.valueId : null })
 </script>
 
 <template>
-  <h1 class="page-title">Posting rules</h1>
-  <p class="hint">What every posting of a company must follow. A change counts from the next posting.</p>
+  <h1 class="page-title">Finance setup</h1>
+  <p class="hint">What every posting of a company must follow. A change counts from the next posting, and is recorded.</p>
   <label v-if="companies.length" class="label mt-4 max-w-sm">
     Company
     <select v-model="companyId" class="input" name="company" :disabled="busy">
@@ -114,6 +144,11 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
             <span class="hint block font-normal">Takes the lines that are added when a posting crosses from one to another</span>
           </label>
         </div>
+        <label v-if="needsReason" class="label">
+          Reason for changing how postings balance
+          <input v-model="reason" class="input" name="reason" maxlength="500" required />
+          <span class="hint block font-normal">Earlier postings keep their lines, so a balance sheet for the new choice is complete only from now on</span>
+        </label>
         <label class="label max-w-sm">
           Largest journal<template v-if="company">, in {{ company.currency }}</template>
           <input v-model="settings.limit" class="input" name="limit" inputmode="decimal" autocomplete="off" />
@@ -121,7 +156,6 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
         </label>
         <div v-if="mayChange" class="flex items-center gap-3">
           <button class="button" :disabled="busy">Save</button>
-          <span role="status" class="text-muted-foreground">{{ saved ? 'Saved' : '' }}</span>
         </div>
       </fieldset>
     </form>
@@ -185,5 +219,37 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
         </tbody>
       </table>
     </div>
+
+    <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="section-title">Journal templates</h2>
+        <p class="hint">Journals to start from. To make one, open <strong>New journal</strong>, fill it in and press <strong>Save as template</strong>.</p>
+      </div>
+      <RouterLink v-if="mayChange && may('journals.post')" class="button-plain" :to="{ path: '/journals/new', query: { company: companyId } }">New journal</RouterLink>
+    </div>
+    <p v-if="!templates.length" class="hint mt-4">There are no templates yet.</p>
+    <div v-else class="card mt-4 overflow-x-auto p-0!">
+      <table class="table">
+        <thead>
+          <tr><th>Template</th><th>What for</th><th>Lines</th><th v-if="mayChange"><span class="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="t in templates" :key="t.id">
+            <td>{{ t.name }}</td>
+            <td>{{ t.description }}</td>
+            <td>{{ t.lines.length }}</td>
+            <td v-if="mayChange"><RowActions :name="`template ${t.name}`" :busy="busy" @change="changeTemplate(t)" @remove="removeTemplate(t)" /></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="section-title mt-8">Other finance setup</h2>
+    <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+      <li v-for="p in otherPages" :key="p.path" class="card">
+        <RouterLink class="link" :to="{ path: p.path, query: { company: companyId } }">{{ p.name }}</RouterLink>
+        <p class="hint">{{ p.hint }}</p>
+      </li>
+    </ul>
   </template>
 </template>

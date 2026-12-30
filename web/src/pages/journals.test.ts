@@ -14,7 +14,7 @@ const accounts: Account[] = [
   { ...account, id: 6, code: '6100', name: 'Rent', parentId: 5 },
   { ...account, id: 7, code: '6200', name: 'Old rent', parentId: 5, active: false },
 ]
-const noRules: PostingRules = { balancing: null, journalLimit: null, rules: [] }
+const noRules: PostingRules = { balancing: null, journalLimit: null, posted: false, rules: [] }
 const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
 const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
 
@@ -36,6 +36,8 @@ beforeEach(() => {
   answers['GET companies/5/posting-rules'] = { body: noRules }
   answers['GET companies/5/journals'] = { body: [] }
   answers['GET companies/5/journal-drafts'] = { body: [] }
+  answers['GET companies/5/journal-batches'] = { body: [] }
+  answers['GET companies/5/journal-templates'] = { body: [] }
   answers['GET companies/5/journals/9'] = { body: journal }
 })
 
@@ -184,7 +186,7 @@ test('saves a draft, saves it again and posts it', async () => {
 })
 
 test('lists drafts and journals, and removes a draft after a second press', async () => {
-  const draft = { id: 4, version: 2, date: '', reference: '', description: 'Later', lines: [{ accountId: 6, note: '', debit: '12', credit: '', currencyAmount: '', valueIds: [] }], savedAt: '2026-01-31T09:00:00Z', savedBy: 'Omar' }
+  const draft = { id: 4, version: 2, date: '', reference: '', description: 'Later', batchId: null, lines: [{ accountId: 6, note: '', debit: '12', credit: '', currencyAmount: '', valueIds: [] }], savedAt: '2026-01-31T09:00:00Z', savedBy: 'Omar' }
   answers['GET companies/5/journal-drafts'] = { body: [draft] }
   answers['GET companies/5/journals'] = { body: [{ ...journal, complete: false, entries: [] }] }
   answers['DELETE companies/5/journal-drafts/4'] = {}
@@ -237,13 +239,14 @@ test('changes the settings and rules of a company', async () => {
   answers['POST companies/5/dimension-rules'] = {}
   answers['DELETE companies/5/dimension-rules/1'] = {}
   answers['GET companies/5/posting-rules'] = { body: { ...noRules, rules: [rule(1, 6, 'within', 31)] } }
-  const page = await open('/posting-rules')
+  const page = await open('/finance-setup')
   expect(page.get('tbody').text()).toContain('Within Coast')
   await page.get('[name=balancing]').setValue(3)
   await page.get('[name=clearing]').setValue(1)
   await page.get('[name=limit]').setValue('500,000')
   await submit(page)
-  expect(lastSent()?.body).toEqual({ balancing: { dimensionId: 3, clearingAccountId: 1 }, journalLimit: '500000' })
+  expect(lastSent()?.body).toEqual({ balancing: { dimensionId: 3, clearingAccountId: 1 }, journalLimit: '500000', reason: '' })
+  expect(page.text()).toContain('Settings saved')
   await press(page, 'Add rule')
   await page.get('[name=rule]').setValue('default')
   await page.get('[name=value]').setValue(33)
@@ -253,4 +256,72 @@ test('changes the settings and rules of a company', async () => {
   await press(page, 'Remove rule for Branch on 6100 Rent')
   await press(page, 'Remove')
   expect(lastSent()?.address).toBe('DELETE companies/5/dimension-rules/1')
+})
+
+const line = { accountId: 6, note: '', debit: '12', credit: '', currencyAmount: '', valueIds: [] }
+const saved = { version: 1, date: '2026-01-31', reference: '', batchId: 8, lines: [line], savedAt: '2026-01-31T09:00:00Z', savedBy: 'Omar' }
+const template = { id: 3, name: 'Monthly rent', date: '', reference: 'RENT', description: 'Rent', lines: [line, { ...line, accountId: 1, debit: '', credit: '12' }] }
+
+test('posts a batch, shows what went wrong and keeps going', async () => {
+  answers['GET companies/5/journal-batches'] = { body: [{ id: 8, name: 'December' }] }
+  answers['GET companies/5/journal-drafts'] = { body: [{ ...saved, id: 13, description: 'Third' }, { ...saved, id: 12, description: 'Second' }, { ...saved, id: 11, description: 'First' }] }
+  answers['POST companies/5/journal-drafts/11/post'] = { body: { id: 1, number: 'JV-00001' } }
+  answers['POST companies/5/journal-drafts/12/post'] = { status: 422, body: { error: 'The period is closed.' } }
+  answers['POST companies/5/journal-drafts/13/post'] = { body: { id: 2, number: 'JV-00002' } }
+  const page = await open('/journals')
+  await press(page, 'Check')
+  expect(lastSent()?.body).toEqual({ version: 1, check: true })
+  await press(page, 'Close')
+  await press(page, 'Post all')
+  expect(page.text()).toContain('Post 3 drafts?')
+  await press(page, 'Post')
+  const posts = sent.filter((s) => s.address.endsWith('/post')).slice(3)
+  expect(posts.map((s) => s.address.split('/')[3])).toEqual(['11', '12', '13'])
+  const window = page.get('[role=dialog]')
+  expect(window.text()).toContain('3 of 3100%')
+  expect(window.findAll('li').map((l) => l.text())).toEqual(['Second, 12.00The period is closed.'])
+  expect(page.text()).toContain('2 journals posted')
+  await press(page, 'Close')
+  expect(page.find('[role=dialog]').exists()).toBe(false)
+})
+
+test('adds a batch and saves a draft in it', async () => {
+  answers['POST companies/5/journal-batches'] = {}
+  answers['POST companies/5/journal-drafts'] = { body: { id: 4, version: 1 } }
+  const page = await open('/journals')
+  await press(page, 'New batch')
+  await page.get('[name=batch]').setValue('December')
+  answers['GET companies/5/journal-batches'] = { body: [{ id: 8, name: 'December' }] }
+  await submit(page)
+  expect(lastSent()).toEqual({ address: 'POST companies/5/journal-batches', body: { name: 'December' } })
+  await page.get('a[href*="batch=8"]').trigger('click')
+  await flushPromises()
+  await press(page, 'Save draft')
+  expect(lastSent()?.body).toMatchObject({ batchId: 8 })
+})
+
+test('starts from a template and saves one', async () => {
+  answers['GET companies/5/journal-templates'] = { body: [template] }
+  answers['PUT companies/5/journal-templates/3'] = {}
+  const page = await open('/journals/new')
+  await page.get('[name=date]').setValue('2026-01-15')
+  await page.get('[name=template]').setValue(3)
+  expect((page.get('[name=date]').element as HTMLInputElement).value).toBe('2026-01-15')
+  expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
+  await press(page, 'Save as template')
+  await page.get('[name=template-name]').setValue('Rent')
+  await press(page, 'Save template')
+  expect(lastSent()).toMatchObject({ address: 'PUT companies/5/journal-templates/3', body: { name: 'Rent', description: 'Rent' } })
+  expect(page.text()).toContain('Template Rent saved')
+})
+
+test('asks for a reason to change how a company with postings balances', async () => {
+  answers['PUT companies/5/posting-rules'] = {}
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, posted: true, balancing: { dimensionId: 3, clearingAccountId: 1 } } }
+  const page = await open('/finance-setup')
+  expect(page.find('[name=reason]').exists()).toBe(false)
+  await page.get('[name=clearing]').setValue(6)
+  await page.get('[name=reason]').setValue('New clearing account')
+  await submit(page)
+  expect(lastSent()?.body).toMatchObject({ reason: 'New clearing account', balancing: { clearingAccountId: 6 } })
 })

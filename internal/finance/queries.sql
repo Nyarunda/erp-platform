@@ -142,22 +142,64 @@ SELECT v.value_id, d.name AS dimension, v.code, v.name FROM dimension_values v J
 WHERE v.value_id = ANY (@value_ids::int[]) ORDER BY d.code;
 
 -- name: ListDrafts :many
-SELECT d.draft_id, d.version, d.content, d.saved_at, u.name AS saved_by
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
 FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
-WHERE d.company_id = @company_id AND (@everything::boolean OR d.created_by = @user_id) ORDER BY d.draft_id DESC;
+WHERE d.company_id = @company_id AND (@everything::boolean OR d.created_by = @user_id)
+  AND (sqlc.narg(only)::int IS NULL OR d.draft_id = sqlc.narg(only))
+ORDER BY d.draft_id DESC;
 
 -- name: AddDraft :one
-INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
-VALUES (current_tenant_id(), @company_id, @content, @user_id, @user_id) RETURNING draft_id, version;
+INSERT INTO journal_drafts (tenant_id, company_id, journal_batch_id, content, created_by, saved_by)
+VALUES (current_tenant_id(), @company_id, @journal_batch_id, @content, @user_id, @user_id) RETURNING draft_id, version;
 
 -- name: UpdateDraft :execrows
-UPDATE journal_drafts SET content = @content, saved_by = @user_id, saved_at = now(), version = version + 1
+UPDATE journal_drafts SET journal_batch_id = @journal_batch_id, content = @content, saved_by = @user_id, saved_at = now(), version = version + 1
 WHERE company_id = @company_id AND draft_id = @draft_id AND version = @version AND (@everything::boolean OR created_by = @user_id);
 
 -- name: DeleteDraft :execrows
 DELETE FROM journal_drafts
 WHERE company_id = @company_id AND draft_id = @draft_id AND (@everything::boolean OR created_by = @user_id)
   AND (sqlc.narg(version)::int IS NULL OR version = sqlc.narg(version));
+
+-- name: LockJournalBatch :one
+-- Keeps the batch as it is until this change is saved, so that the count of its drafts is right.
+SELECT journal_batch_id FROM journal_batches WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id FOR UPDATE;
+
+-- name: CountDraftsInBatch :one
+SELECT count(*) FROM journal_drafts WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id;
+
+-- name: ListJournalBatches :many
+SELECT journal_batch_id, name FROM journal_batches WHERE company_id = @company_id ORDER BY lower(name);
+
+-- name: AddJournalBatch :one
+INSERT INTO journal_batches (tenant_id, company_id, name, created_by)
+VALUES (current_tenant_id(), @company_id, @name, @user_id) RETURNING journal_batch_id;
+
+-- name: UpdateJournalBatch :execrows
+UPDATE journal_batches SET name = @name WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id;
+
+-- name: DeleteJournalBatch :one
+DELETE FROM journal_batches WHERE company_id = @company_id AND journal_batch_id = @journal_batch_id RETURNING name;
+
+-- name: ListJournalTemplates :many
+SELECT template_id, name, content FROM journal_templates WHERE company_id = @company_id ORDER BY lower(name);
+
+-- name: AddJournalTemplate :one
+INSERT INTO journal_templates (tenant_id, company_id, name, content)
+VALUES (current_tenant_id(), @company_id, @name, @content) RETURNING template_id;
+
+-- name: UpdateJournalTemplate :execrows
+UPDATE journal_templates SET name = @name, content = @content WHERE company_id = @company_id AND template_id = @template_id;
+
+-- name: DeleteJournalTemplate :one
+DELETE FROM journal_templates WHERE company_id = @company_id AND template_id = @template_id RETURNING name;
+
+-- name: FindOwnPosting :one
+-- What an earlier request of this user with this key has posted.
+SELECT batch_id, source_id FROM gl_batches WHERE company_id = @company_id AND idempotency_key = @key AND posted_by = @user_id::int;
+
+-- name: HasPostings :one
+SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = @company_id)::boolean;
 
 -- name: IsPostedNow :one
 -- Whether this transaction has made the batch, and not an earlier request.

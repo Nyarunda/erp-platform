@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
-import { ref, watch } from 'vue'
-import { call, type Draft, type Journal } from '../api'
+import { computed, ref, watch } from 'vue'
+import { call, type Draft, type Journal, type JournalBatch } from '../api'
+import DraftTable from '../components/DraftTable.vue'
 import ErrorNote from '../components/ErrorNote.vue'
-import { dayName, money, shown, sum, toUnits } from '../journals'
+import JournalBatchCard from '../components/JournalBatchCard.vue'
+import { dayName, shown } from '../journals'
+import { useToasts } from '../stores/toasts'
 import { useAction } from '../useAction'
 import { useCompany } from '../useCompany'
 
@@ -13,14 +16,19 @@ const { busy, error, run } = useAction()
 const journals = ref<Journal[]>()
 const drafts = ref<Draft[]>([])
 const hasOlder = ref(false)
-const removing = ref<number>()
+const batches = ref<JournalBatch[]>([])
+const alone = computed(() => drafts.value.filter((d) => !d.batchId))
+const newBatch = ref<string>()
+const toasts = useToasts()
 
 const address = (id?: number | string) => ({ path: `/journals${id ? `/${id}` : ''}`, query: { company: companyId.value } })
-const draftAddress = (d: Draft) => ({ path: '/journals/new', query: { company: companyId.value, draft: d.id } })
-const totalOf = (d: Draft) => money(sum(d.lines.map((l) => toUnits(l.debit) ?? 0n)))
 
 const loadDrafts = async () => {
-  drafts.value = may('journals.post') ? await call<Draft[]>('GET', `companies/${companyId.value}/journal-drafts`) : []
+  if (!may('journals.post')) return
+  ;[drafts.value, batches.value] = await Promise.all([
+    call<Draft[]>('GET', `companies/${companyId.value}/journal-drafts`),
+    call<JournalBatch[]>('GET', `companies/${companyId.value}/journal-batches`),
+  ])
 }
 const load = async () => {
   const [rows] = await Promise.all([call<Journal[]>('GET', `companies/${companyId.value}/journals`), loadDrafts()])
@@ -32,6 +40,8 @@ watch(
   () => {
     journals.value = undefined
     drafts.value = []
+    batches.value = []
+    newBatch.value = undefined
     if (companyId.value !== undefined) void run(load)
   },
   { immediate: true },
@@ -44,12 +54,23 @@ const loadOlder = () =>
     hasOlder.value = rows.length === pageSize
   })
 
-const remove = (d: Draft) =>
+/** Sends a change to drafts or batches and shows the new state. */
+const change = (method: string, address: string, done: string, body?: unknown) =>
   run(async () => {
-    removing.value = undefined
-    await call('DELETE', `companies/${companyId.value}/journal-drafts/${d.id}`)
+    await call(method, `companies/${companyId.value}/${address}`, body)
+    newBatch.value = undefined
     await loadDrafts()
-  })
+  }, done)
+
+const addBatch = (name: string) => change('POST', 'journal-batches', `Batch ${name} added`, { name })
+const renameBatch = (b: JournalBatch, name: string) => change('PUT', `journal-batches/${b.id}`, `Batch ${name} saved`, { name })
+const removeBatch = (b: JournalBatch) => change('DELETE', `journal-batches/${b.id}`, `Batch ${b.name} removed`)
+const removeDraft = (d: Draft) => change('DELETE', `journal-drafts/${d.id}`, 'Draft removed')
+
+function posted(count: number) {
+  if (count) toasts.show(count === 1 ? '1 journal posted' : `${count} journals posted`)
+  void run(load)
+}
 </script>
 
 <template>
@@ -58,7 +79,10 @@ const remove = (d: Draft) =>
       <h1 class="page-title">Journals</h1>
       <p class="hint">For what no other page records, such as corrections. A posted journal cannot be changed, only reversed.</p>
     </div>
-    <RouterLink v-if="may('journals.post')" class="button" :to="address('new')"><Plus class="size-4" aria-hidden="true" />New journal</RouterLink>
+    <div v-if="may('journals.post')" class="flex flex-wrap gap-2">
+      <button type="button" class="button-plain" @click="newBatch = ''">New batch</button>
+      <RouterLink class="button" :to="address('new')"><Plus class="size-4" aria-hidden="true" />New journal</RouterLink>
+    </div>
   </div>
   <label v-if="companies.length" class="label mt-4 max-w-sm">
     Company
@@ -69,32 +93,19 @@ const remove = (d: Draft) =>
   <p v-else class="hint mt-6">Each company has its own journals, and there are no companies yet.</p>
   <ErrorNote :text="error" />
 
-  <section v-if="drafts.length" class="mt-8" aria-labelledby="drafts">
+  <section v-if="journals && may('journals.post') && (batches.length || drafts.length || newBatch !== undefined)" class="mt-8 space-y-3" aria-labelledby="drafts">
     <h2 id="drafts" class="section-title">Drafts</h2>
-    <div class="card mt-3 overflow-x-auto p-0!">
-      <table class="table">
-        <thead>
-          <tr><th>What for</th><th>Date</th><th>Saved by</th><th class="text-right!">Debits, {{ company?.currency }}</th><th><span class="sr-only">Actions</span></th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="d in drafts" :key="d.id">
-            <td><RouterLink class="link" :to="draftAddress(d)">{{ d.description || 'Draft without a description' }}</RouterLink></td>
-            <td class="whitespace-nowrap">{{ d.date && dayName(d.date) }}</td>
-            <td>{{ d.savedBy }}</td>
-            <td class="text-right">{{ totalOf(d) }}</td>
-            <td>
-              <div v-if="removing === d.id" class="flex flex-wrap items-center justify-end gap-2">
-                <span>Remove this draft?</span>
-                <button type="button" class="button button-small" :disabled="busy" @click="remove(d)">Remove</button>
-                <button type="button" class="button-plain button-small" @click="removing = undefined">Keep</button>
-              </div>
-              <div v-else class="flex justify-end">
-                <button type="button" class="button-plain button-small" :aria-label="`Remove draft ${d.description}`" @click="removing = d.id">Remove</button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <form v-if="newBatch !== undefined" class="card flex flex-wrap items-end gap-3" @submit.prevent="addBatch(newBatch)">
+      <label class="label w-full max-w-sm">Name of the new batch <input v-model="newBatch" class="input" name="batch" maxlength="100" placeholder="Such as December rent" required /></label>
+      <button class="button" :disabled="busy">Save</button>
+      <button type="button" class="button-plain" @click="newBatch = undefined">Cancel</button>
+    </form>
+    <JournalBatchCard
+      v-for="b in batches" :key="b.id" :batch="b" :drafts="drafts.filter((d) => d.batchId === b.id)" :company-id="companyId!" :currency="company?.currency" :busy="busy"
+      @rename="renameBatch(b, $event)" @remove="removeBatch(b)" @remove-draft="removeDraft" @posted="posted"
+    />
+    <div v-if="alone.length" class="card overflow-x-auto p-0!">
+      <DraftTable :drafts="alone" :company-id="companyId!" :currency="company?.currency" :busy="busy" @remove="removeDraft" />
     </div>
   </section>
 

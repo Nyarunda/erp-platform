@@ -16,7 +16,8 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Item 2, [tenants, companies, sign-in and access](features/tenants-and-access/requirements.md) | The four [user scripts](features/tenants-and-access/user-tests.json), and the [open questions](features/tenants-and-access/requirements.md#open-questions) |
 | Item 3, [accounts, categories and dimensions](features/accounts-and-dimensions/requirements.md) | The three [user scripts](features/accounts-and-dimensions/user-tests.json), and the [open questions](features/accounts-and-dimensions/requirements.md#open-questions) |
 | Item 4, [fiscal years and periods](features/fiscal-years-and-periods/requirements.md) | The two [user scripts](features/fiscal-years-and-periods/user-tests.json), and the [open questions](features/fiscal-years-and-periods/requirements.md#open-questions) |
-| Item 5, [posting service and journals](features/posting-and-journals/requirements.md) | The three [user scripts](features/posting-and-journals/user-tests.json), and the [open questions](features/posting-and-journals/requirements.md#open-questions) |
+| Item 5, [posting service and journals](features/posting-and-journals/requirements.md) | The three [user scripts](features/posting-and-journals/user-tests.json) |
+| [Journal templates, batches and progress](features/journal-batches/requirements.md), asked for by the owner | The three [user scripts](features/journal-batches/user-tests.json) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order

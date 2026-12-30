@@ -19,7 +19,7 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 			return finance.ReadPostingRules(s, company)
 		}))
 	mux.HandleFunc("PUT /api/companies/{company}/posting-rules", a.inCompany(rules, func(s *access.Session, company int32, r *http.Request) (any, error) {
-		return add(func(s *access.Session, in finance.PostingSettings) error {
+		return add(func(s *access.Session, in finance.ChangedSettings) error {
 			return finance.ChangePostingSettings(s, company, in)
 		})(s, r)
 	}))
@@ -58,14 +58,14 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 		}
 		return finance.ReadJournal(s, company, id)
 	}))
-	mux.HandleFunc("POST /api/companies/{company}/journals", a.inCompany(post, a.posting(func(s *access.Session, company int32, r *http.Request) (any, error) {
+	mux.HandleFunc("POST /api/companies/{company}/journals", a.inCompany(post, posting(a.postings, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		in, err := body[finance.NewJournal](r)
 		if err != nil {
 			return nil, err
 		}
 		return finance.PostJournal(s, company, in)
 	})))
-	mux.HandleFunc("POST /api/companies/{company}/journals/{batch}/reverse", a.inCompany(post, a.posting(func(s *access.Session, company int32, r *http.Request) (any, error) {
+	mux.HandleFunc("POST /api/companies/{company}/journals/{batch}/reverse", a.inCompany(post, posting(a.postings, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		id, err := pathBatch(r)
 		if err != nil {
 			return nil, err
@@ -81,7 +81,7 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 		return finance.Drafts(s, company)
 	}))
 	mux.HandleFunc("POST /api/companies/{company}/journal-drafts", a.inCompany(post, func(s *access.Session, company int32, r *http.Request) (any, error) {
-		in, err := body[finance.JournalText](r)
+		in, err := body[finance.NewDraft](r)
 		if err != nil {
 			return nil, err
 		}
@@ -95,14 +95,64 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/companies/{company}/journal-drafts/{id}", a.inCompany(post, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		return remove(func(s *access.Session, id int32) error { return finance.RemoveDraft(s, company, id) })(s, r)
 	}))
+	// A page posts a batch with one of these requests for each draft, so that every journal is saved by itself.
+	mux.HandleFunc("POST /api/companies/{company}/journal-drafts/{id}/post", a.inCompany(post, posting(a.batchPostings,
+		func(s *access.Session, company int32, r *http.Request) (any, error) {
+			id, err := pathID(r)
+			if err != nil {
+				return nil, err
+			}
+			in, err := body[struct {
+				Version int32 `json:"version"`
+				Check   bool  `json:"check"`
+			}](r)
+			if err != nil {
+				return nil, err
+			}
+			return finance.PostDraft(s, company, finance.DraftVersion{ID: id, Version: in.Version}, in.Check)
+		})))
+
+	mux.HandleFunc("GET /api/companies/{company}/journal-batches", a.inCompany(post, func(s *access.Session, company int32, _ *http.Request) (any, error) {
+		return finance.JournalBatches(s, company)
+	}))
+	mux.HandleFunc("POST /api/companies/{company}/journal-batches", a.inCompany(post, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return add(func(s *access.Session, in finance.JournalBatch) error { return finance.AddJournalBatch(s, company, in) })(s, r)
+	}))
+	mux.HandleFunc("PUT /api/companies/{company}/journal-batches/{id}", a.inCompany(post, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return change(func(s *access.Session, id int32, in finance.JournalBatch) error {
+			return finance.ChangeJournalBatch(s, company, id, in)
+		})(s, r)
+	}))
+	mux.HandleFunc("DELETE /api/companies/{company}/journal-batches/{id}", a.inCompany(post, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return remove(func(s *access.Session, id int32) error { return finance.RemoveJournalBatch(s, company, id) })(s, r)
+	}))
+
+	// Templates are the company's setup, so everyone who posts there may read them all.
+	mux.HandleFunc("GET /api/companies/{company}/journal-templates", a.inCompany(access.Need{Permission: access.SeeAccounts, Partly: true},
+		func(s *access.Session, company int32, _ *http.Request) (any, error) {
+			return finance.JournalTemplates(s, company)
+		}))
+	mux.HandleFunc("POST /api/companies/{company}/journal-templates", a.inCompany(rules, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return add(func(s *access.Session, in finance.JournalTemplate) error {
+			return finance.AddJournalTemplate(s, company, in)
+		})(s, r)
+	}))
+	mux.HandleFunc("PUT /api/companies/{company}/journal-templates/{id}", a.inCompany(rules, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return change(func(s *access.Session, id int32, in finance.JournalTemplate) error {
+			return finance.ChangeJournalTemplate(s, company, id, in)
+		})(s, r)
+	}))
+	mux.HandleFunc("DELETE /api/companies/{company}/journal-templates/{id}", a.inCompany(rules, func(s *access.Session, company int32, r *http.Request) (any, error) {
+		return remove(func(s *access.Session, id int32) error { return finance.RemoveJournalTemplate(s, company, id) })(s, r)
+	}))
 }
 
 type companyWork = func(*access.Session, int32, *http.Request) (any, error)
 
 // posting stops a user, or a program in the user's name, that posts unusually often.
-func (a *api) posting(work companyWork) companyWork {
+func posting(allowed *limit, work companyWork) companyWork {
 	return func(s *access.Session, company int32, r *http.Request) (any, error) {
-		if !a.postings.start(fmt.Sprint(s.Tenant(), "/", s.User())) {
+		if !allowed.start(fmt.Sprint(s.Tenant(), "/", s.User())) {
 			slog.Warn("a user posts unusually often", "tenant", s.Tenant(), "user", s.User(), "company", company)
 			return nil, &access.Refusal{Reason: access.TooMany, Message: "You have posted very often in the last minute. Wait a minute and try again."}
 		}

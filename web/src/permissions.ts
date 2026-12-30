@@ -12,7 +12,7 @@ export const permissionLabels: Record<string, { name: string; hint: string }> = 
   'journals.view': { name: 'See journals', hint: 'Read posted journals. Can be limited to one company, or to one branch or other value' },
   'journals.post': { name: 'Post journals', hint: 'Post and reverse journals, and keep drafts. Can be limited to one company, or to one branch or other value' },
   'journals.adjust': { name: 'Post adjustments', hint: 'Also post in a period that is set to adjusting. Can be limited to one company, or to one branch or other value' },
-  'posting.manage': { name: 'Manage posting rules', hint: 'Set the dimension rules, the balancing dimension and the largest journal. Can be limited to one company' },
+  'posting.manage': { name: 'Manage finance setup', hint: 'Set the balancing dimension, the largest journal, the dimension rules and the journal templates. Can be limited to one company' },
   'activity.view': { name: 'See activity', hint: 'Read who signed in and who changed access or setup' },
 }
 

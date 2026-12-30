@@ -69,13 +69,13 @@ const save = (account: Account) =>
     await (account.id ? call('PUT', `${address}/${account.id}`, body) : call('POST', address, body))
     form.value = undefined
     await load()
-  })
+  }, `${account.name} saved`)
 
 const remove = (account: Account) =>
   run(async () => {
     await call('DELETE', `companies/${companyId.value}/accounts/${account.id}`)
     await load()
-  })
+  }, `${account.name} removed`)
 </script>
 
 <template>

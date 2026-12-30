@@ -3,19 +3,21 @@ import { Check, Plus, TriangleAlert, X } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  call, type Account, type Dimension, type Draft, type FiscalYear, type Journal, type JournalLine, type JournalRef, type JournalText,
-  type PostingRules,
+  call, type Account, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine, type JournalRef,
+  type JournalTemplate, type JournalText, type PostingRules,
 } from '../api'
 import AccountInput from '../components/AccountInput.vue'
 import ErrorNote from '../components/ErrorNote.vue'
 import { emptyLine, isEmpty, money, net, newKey, plain, ruleFor, sum, today, toUnits } from '../journals'
 import { monthName } from '../periods'
 import { indent, inOrder } from '../tree'
+import { useToasts } from '../stores/toasts'
 import { useAction } from '../useAction'
 import { useCompany } from '../useCompany'
 
 const { companyId, company, may } = useCompany('journals.post')
 const { busy, error, run } = useAction()
+const toasts = useToasts()
 const route = useRoute()
 const router = useRouter()
 
@@ -35,11 +37,16 @@ const lineOf = (l: JournalLine): Line => ({
 
 const form = ref<Omit<JournalText, 'lines'> & { lines: Line[] }>()
 const draft = ref<{ id: number; version: number }>()
-const savedNote = ref('')
+const batches = ref<JournalBatch[]>([])
+const batchId = ref<number | null>(null)
+const templates = ref<JournalTemplate[]>([])
+const templateId = ref<number | null>(null)
+/** The form for saving this journal as a template, while it is open. */
+const naming = ref<{ id: number; name: string }>()
 const accounts = ref<Account[]>([])
 const dimensions = ref<Dimension[]>([])
 const years = ref<FiscalYear[]>([])
-const rules = ref<PostingRules>({ balancing: null, journalLimit: null, rules: [] })
+const rules = ref<PostingRules>({ balancing: null, journalLimit: null, posted: false, rules: [] })
 const key = newKey() // one for this page, so that a second press cannot post twice
 
 const choices = computed(() => accounts.value.filter((a) => !a.group && !a.control && a.active))
@@ -47,16 +54,21 @@ const choices = computed(() => accounts.value.filter((a) => !a.group && !a.contr
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, y, r] = await Promise.all([
+  const [a, d, y, r, b, t] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<FiscalYear[]>('GET', `${from}/years`),
     call<PostingRules>('GET', `${from}/posting-rules`),
+    call<JournalBatch[]>('GET', `${from}/journal-batches`),
+    call<JournalTemplate[]>('GET', `${from}/journal-templates`),
   ])
   accounts.value = a
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
   years.value = y
   rules.value = r
+  batches.value = b
+  batchId.value = b.find((one) => one.id === Number(route.query.batch))?.id ?? null
+  templates.value = t
   form.value = await start(from)
 })
 
@@ -66,9 +78,15 @@ async function start(from: string) {
     const found = (await call<Draft[]>('GET', `${from}/journal-drafts`)).find((d) => d.id === Number(route.query.draft))
     if (found) {
       draft.value = { id: found.id, version: found.version }
+      batchId.value = found.batchId
       return { date: found.date, reference: found.reference, description: found.description, lines: found.lines.map(lineOf) }
     }
     error.value = 'Someone has posted or removed this draft.'
+  }
+  if (route.query.template) {
+    templateId.value = templates.value.find((t) => t.id === Number(route.query.template))?.id ?? null
+    const found = fromTemplate()
+    if (found) return found
   }
   if (route.query.copy) {
     const old = await call<Journal>('GET', `${from}/journals/${route.query.copy}`)
@@ -80,6 +98,15 @@ async function start(from: string) {
     return { date: today(), reference: old.reference, description: old.description, lines }
   }
   return { date: today(), reference: '', description: '', lines: [lineOf(emptyLine()), lineOf(emptyLine())] }
+}
+
+/** The journal of the chosen template, with a date of today. */
+function fromTemplate() {
+  const t = templates.value.find((one) => one.id === templateId.value)
+  return t && { date: form.value?.date || today(), reference: t.reference, description: t.description, lines: t.lines.map(lineOf) }
+}
+function useTemplate() {
+  form.value = fromTemplate() ?? form.value
 }
 
 const otherCurrency = (l: JournalLine) => {
@@ -170,26 +197,39 @@ const text = (f: NonNullable<typeof form.value>): JournalText => ({
 
 const save = (f: NonNullable<typeof form.value>) =>
   run(async () => {
-    savedNote.value = ''
+    const body = { ...text(f), batchId: batchId.value }
     const address = `companies/${companyId.value}/journal-drafts`
     if (draft.value) {
-      await call('PUT', `${address}/${draft.value.id}`, { ...text(f), version: draft.value.version })
+      await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
       draft.value.version++
     } else {
-      draft.value = await call<{ id: number; version: number }>('POST', address, text(f))
+      draft.value = await call<{ id: number; version: number }>('POST', address, body)
       await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
     }
-    savedNote.value = 'The draft is saved. It is not posted yet.'
-  })
+  }, 'Draft saved. It is not posted yet')
+
+const saveTemplate = (f: NonNullable<typeof form.value>, as: { id: number; name: string }) =>
+  run(async () => {
+    const address = `companies/${companyId.value}/journal-templates`
+    const body = { ...text(f), name: as.name }
+    await (as.id ? call('PUT', `${address}/${as.id}`, body) : call('POST', address, body))
+    naming.value = undefined
+    templates.value = await call<JournalTemplate[]>('GET', address)
+  }, `Template ${as.name} saved`)
+
+function nameTemplate() {
+  const from = templates.value.find((t) => t.id === templateId.value)
+  naming.value = { id: from?.id ?? 0, name: from?.name ?? '' }
+}
 
 async function post(f: NonNullable<typeof form.value>) {
-  savedNote.value = ''
   // Empty lines go first, so that a line number in an answer is the one on the page.
   f.lines = f.lines.filter((l) => !isEmpty(l))
   let posted: JournalRef | undefined
   await run(async () => {
     posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ?? null })
   })
+  if (posted) toasts.show(`${posted.number} posted`)
   if (posted) await router.replace({ path: `/journals/${posted.id}`, query: { company: companyId.value } })
 }
 </script>
@@ -203,12 +243,39 @@ async function post(f: NonNullable<typeof form.value>) {
         <p class="hint">{{ company?.name }}, in {{ company?.currency }}. It gets its number when you post it.</p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button v-if="may('posting.manage') && !naming" type="button" class="button-plain" :disabled="busy" @click="nameTemplate">Save as template</button>
         <button type="button" class="button-plain" :disabled="busy" @click="save(form)">Save draft</button>
         <button class="button" :disabled="busy || !ready"><Check class="size-4" aria-hidden="true" />Post journal</button>
       </div>
     </div>
     <ErrorNote :text="error" />
-    <p class="mt-3" role="status">{{ savedNote }}</p>
+    <div v-if="naming" class="card mt-3 flex flex-wrap items-end gap-3">
+      <label v-if="templateId" class="label">
+        Save as
+        <select v-model="naming.id" class="input" name="template-as"><option :value="templateId">The same template</option><option :value="0">A new template</option></select>
+      </label>
+      <label class="label w-full max-w-sm">Name of the template <input v-model="naming.name" class="input" name="template-name" maxlength="100" /></label>
+      <button type="button" class="button" :disabled="busy || !naming.name.trim()" @click="saveTemplate(form, naming)">Save template</button>
+      <button type="button" class="button-plain" @click="naming = undefined">Cancel</button>
+    </div>
+    <div v-if="templates.length || batches.length" class="card mt-3 grid gap-4 sm:grid-cols-2">
+      <label v-if="templates.length" class="label">
+        Start from
+        <select v-model="templateId" class="input" name="template" @change="useTemplate">
+          <option :value="null">No template</option>
+          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+        <span class="hint block font-normal">Replaces the lines below with those of the template</span>
+      </label>
+      <label v-if="batches.length" class="label">
+        Batch
+        <select v-model="batchId" class="input" name="batch">
+          <option :value="null">No batch</option>
+          <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.name }}</option>
+        </select>
+        <span class="hint block font-normal">Save a draft to post it later with the batch</span>
+      </label>
+    </div>
 
     <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
       <div class="min-w-0 space-y-4">

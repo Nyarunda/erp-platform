@@ -24,6 +24,8 @@ type api struct {
 	access   *access.Service
 	wrong    *limit // from each network address
 	postings *limit // of each user
+	// Drafts of batches that each user posts or checks. The page sends them one by one.
+	batchPostings *limit
 }
 
 // accessRoutes is the full list of addresses for sign-in and access.

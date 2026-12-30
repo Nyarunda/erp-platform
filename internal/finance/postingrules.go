@@ -18,6 +18,12 @@ type PostingSettings struct {
 	JournalLimit *string `json:"journalLimit"`
 }
 
+// ChangedSettings are new settings, with the reason when the balancing changes after the first posting.
+type ChangedSettings struct {
+	PostingSettings
+	Reason string `json:"reason"`
+}
+
 // Balancing makes every value of a dimension, such as each branch, balance by itself.
 type Balancing struct {
 	DimensionID       int32 `json:"dimensionId"`
@@ -36,7 +42,8 @@ type DimensionRule struct {
 // PostingRules is everything that a company has set for posting.
 type PostingRules struct {
 	PostingSettings
-	Rules []DimensionRule `json:"rules"`
+	Posted bool            `json:"posted"` // whether the company has postings
+	Rules  []DimensionRule `json:"rules"`
 }
 
 // ReadPostingRules returns the settings and dimension rules of a company.
@@ -55,6 +62,9 @@ func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) 
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return out, err
 	}
+	if out.Posted, err = q.HasPostings(s.Context(), companyID); err != nil {
+		return out, err
+	}
 	rules, err := q.ListDimensionRules(s.Context(), companyID)
 	for _, r := range rules {
 		out.Rules = append(out.Rules, DimensionRule{r.RuleID, r.AccountID, r.DimensionID, r.Rule, r.ValueID})
@@ -63,8 +73,16 @@ func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) 
 }
 
 // ChangePostingSettings sets the balancing dimension and the largest journal of a company.
-func ChangePostingSettings(s *access.Session, companyID int32, in PostingSettings) error {
+func ChangePostingSettings(s *access.Session, companyID int32, in ChangedSettings) error {
 	q := queries(s)
+	reason, err := cleanText(in.Reason, 500)
+	if err != nil {
+		return err
+	}
+	old, err := ReadPostingRules(s, companyID)
+	if err != nil {
+		return err
+	}
 	names, err := readNames(s, companyID)
 	if err != nil {
 		return err
@@ -95,6 +113,12 @@ func ChangePostingSettings(s *access.Session, companyID int32, in PostingSetting
 	}
 	if err != nil {
 		return err
+	}
+	if same := in.Balancing == old.Balancing || (in.Balancing != nil && old.Balancing != nil && *in.Balancing == *old.Balancing); old.Posted && !same {
+		if reason == "" {
+			return access.Refuse(access.Invalid, "This company already has postings. Give a reason for changing how they balance.")
+		}
+		limit += ". Reason: " + reason
 	}
 	return s.Record("posting_settings.changed", "%s: %s, %s", names.company.Code, balancing, limit)
 }

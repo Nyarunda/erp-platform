@@ -41,13 +41,13 @@ const save = (category: Category) =>
     await (category.id ? call('PUT', `categories/${category.id}`, category) : call('POST', 'categories', category))
     form.value = undefined
     await load()
-  })
+  }, `${category.name} saved`)
 
 const remove = (category: Category) =>
   run(async () => {
     await call('DELETE', `categories/${category.id}`)
     await load()
-  })
+  }, `${category.name} removed`)
 </script>
 
 <template>

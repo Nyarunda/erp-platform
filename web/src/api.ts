@@ -167,7 +167,23 @@ export interface JournalLine {
   valueIds: number[]
 }
 
-export interface Draft extends JournalText {
+export interface NewDraft extends JournalText {
+  /** The batch it is in, if any. */
+  batchId: number | null
+}
+
+export interface JournalBatch {
+  id: number
+  name: string
+}
+
+/** A journal to start from. It has no date. */
+export interface JournalTemplate extends JournalText {
+  id: number
+  name: string
+}
+
+export interface Draft extends NewDraft {
   id: number
   version: number
   savedAt: string
@@ -222,6 +238,8 @@ export interface DimensionRule {
 export interface PostingRules {
   balancing: { dimensionId: number; clearingAccountId: number } | null
   journalLimit: string | null
+  /** Whether the company has postings. */
+  posted: boolean
   rules: DimensionRule[]
 }
 
