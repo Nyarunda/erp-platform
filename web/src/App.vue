@@ -1,18 +1,31 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { Menu, Moon, PanelLeft, Sun, SunMoon } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import ErrorNote from './components/ErrorNote.vue'
-import { routes } from './router'
+import MainMenu from './components/MainMenu.vue'
 import { useSession } from './stores/session'
+import { nextTheme, theme } from './theme'
 import { useAction } from './useAction'
 
 const session = useSession()
+const route = useRoute()
 const router = useRouter()
 const { busy, error, run } = useAction()
 
-const menu = computed(() =>
-  routes.filter((r) => r.meta?.menu && (!r.meta.permission || session.canIn(r.meta.permission))),
-)
+const framed = computed(() => !!session.me && !route.meta.bare)
+const icons = { automatic: SunMoon, light: Sun, dark: Moon }
+
+// On a wide screen the menu can be put away. On a narrow one it opens over the page.
+const place = 'menu'
+const hidden = ref(localStorage.getItem(place) === 'hidden')
+const opened = ref(false)
+watch(() => route.fullPath, () => (opened.value = false))
+
+function hide() {
+  hidden.value = !hidden.value
+  localStorage.setItem(place, hidden.value ? 'hidden' : 'shown')
+}
 
 async function signOut() {
   if (await run(session.signOut)) await router.push('/sign-in')
@@ -20,32 +33,37 @@ async function signOut() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50 text-slate-900">
-    <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-        <RouterLink to="/" class="py-1 font-semibold">{{ session.me?.organisation ?? 'ERP platform' }}</RouterLink>
-        <template v-if="session.me">
-          <nav aria-label="Main" class="order-last flex w-full flex-wrap gap-x-5 gap-y-1 sm:order-none sm:w-auto sm:flex-1">
-            <RouterLink
-              v-for="item in menu"
-              :key="item.path"
-              :to="item.path"
-              class="border-b-2 border-transparent py-1 text-slate-600 hover:text-slate-900"
-              exact-active-class="border-teal-700! text-slate-900!"
-            >
-              {{ item.meta?.menu }}
-            </RouterLink>
-          </nav>
-          <div class="ml-auto flex items-center gap-3">
-            <span class="text-sm text-slate-600">{{ session.me.name }}</span>
-            <button type="button" class="button-plain button-small" :disabled="busy" @click="signOut">Sign out</button>
-          </div>
-        </template>
-      </div>
-    </header>
-    <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <ErrorNote :text="error" />
-      <RouterView />
-    </main>
+  <div class="flex min-h-screen" @keydown.esc="opened = false">
+    <template v-if="framed">
+      <div v-if="opened" class="fixed inset-0 z-20 bg-black/50 lg:hidden" @click="opened = false"></div>
+      <aside
+        id="menu"
+        class="inset-y-0 left-0 z-30 h-dvh w-68 max-w-[85vw] shrink-0 border-r border-border bg-sidebar"
+        :class="[opened ? 'fixed block' : 'hidden', hidden ? 'lg:hidden' : 'lg:sticky lg:top-0 lg:block']"
+      >
+        <MainMenu :busy="busy" @sign-out="signOut" />
+      </aside>
+    </template>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header v-if="framed" class="flex min-h-12 items-center gap-2 border-b border-border px-2 sm:px-4">
+        <button type="button" class="button-icon lg:hidden" aria-label="Open the menu" aria-controls="menu" :aria-expanded="opened" @click="opened = true">
+          <Menu class="size-4" aria-hidden="true" />
+        </button>
+        <button type="button" class="button-icon hidden! lg:grid!" aria-label="Show or hide the menu" aria-controls="menu" :aria-expanded="!hidden" @click="hide">
+          <PanelLeft class="size-4" aria-hidden="true" />
+        </button>
+        <span class="min-w-0 flex-1 truncate font-medium lg:invisible">{{ session.me?.organisation }}</span>
+        <button type="button" class="button-icon" :aria-label="`Colours: ${theme}. Change`" :title="`Colours: ${theme}`" @click="nextTheme">
+          <component :is="icons[theme]" class="size-4" aria-hidden="true" />
+        </button>
+      </header>
+      <p v-else-if="!route.meta.bare" class="flex min-h-12 items-center border-b border-border px-4 sm:px-6">
+        <RouterLink to="/" class="font-medium">ERP platform</RouterLink>
+      </p>
+      <main class="flex-1" :class="{ 'mx-auto w-full max-w-7xl p-4 sm:p-6': !route.meta.full }">
+        <ErrorNote :text="error" />
+        <RouterView />
+      </main>
+    </div>
   </div>
 </template>

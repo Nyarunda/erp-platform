@@ -43,13 +43,13 @@ async function finish() {
 
 <template>
   <div class="mx-auto max-w-xl">
-    <h1 class="text-2xl font-semibold">Set up your sign-in</h1>
-    <p v-if="setup" class="mt-2 text-slate-600">{{ setup.name }}, {{ setup.organisation }}</p>
+    <h1 class="page-title">Set up your sign-in</h1>
+    <p v-if="setup" class="mt-2 text-muted-foreground">{{ setup.name }}, {{ setup.organisation }}</p>
     <ErrorNote v-if="!setup" :text="error" />
 
     <form v-if="setup" class="mt-6 space-y-6" @submit.prevent="finish">
       <section class="card space-y-4">
-        <h2 class="text-lg font-semibold">1. Choose a password</h2>
+        <h2 class="section-title">1. Choose a password</h2>
         <input type="hidden" autocomplete="username" :value="setup.email" />
         <label class="label">
           Password
@@ -63,14 +63,14 @@ async function finish() {
       </section>
 
       <section class="card space-y-4">
-        <h2 class="text-lg font-semibold">2. Connect an authenticator app</h2>
+        <h2 class="section-title">2. Connect an authenticator app</h2>
         <p>
           Install an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator. In the
           app, add an account and scan this code.
         </p>
         <QrCode :text="setup.address" class="mx-auto w-52" />
         <p class="hint">
-          Cannot scan it? Type this key in the app: <span class="font-mono text-slate-900">{{ key }}</span>
+          Cannot scan it? Type this key in the app: <span class="font-mono text-foreground">{{ key }}</span>
         </p>
         <label class="label">
           6-digit code from the app
@@ -80,9 +80,9 @@ async function finish() {
 
       <section>
         <h2 class="font-semibold">Next time you sign in</h2>
-        <p class="mt-1 text-slate-600">
-          Your organisation code is <strong class="text-slate-900">{{ setup.organisationCode }}</strong> and your email
-          is <strong class="text-slate-900">{{ setup.email }}</strong>.
+        <p class="mt-1 text-muted-foreground">
+          Your organisation code is <strong class="text-foreground">{{ setup.organisationCode }}</strong> and your email
+          is <strong class="text-foreground">{{ setup.email }}</strong>.
         </p>
       </section>
 

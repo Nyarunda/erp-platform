@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { Lock, Plus } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { call, type Account, type Category } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import ParentSelect from '../components/ParentSelect.vue'
@@ -12,7 +14,8 @@ import { useAction } from '../useAction'
 const session = useSession()
 const { busy, error, run } = useAction()
 const companies = computed(() => (session.me?.companies ?? []).filter((c) => session.canIn('accounts.view', c.id)))
-const companyId = ref(companies.value[0]?.id)
+const asked = Number(useRoute().query.company)
+const companyId = ref((companies.value.find((c) => c.id === asked) ?? companies.value[0])?.id)
 const company = computed(() => companies.value.find((c) => c.id === companyId.value))
 const categories = ref<Category[]>([])
 const accounts = ref<Account[]>()
@@ -77,8 +80,11 @@ const remove = (account: Account) =>
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Accounts</h1>
-    <button v-if="mayChange && accounts && categories.length && !form" type="button" class="button" @click="edit()">Add account</button>
+    <div>
+      <h1 class="page-title">Accounts</h1>
+      <p class="hint">Each company has its own chart of accounts.</p>
+    </div>
+    <button v-if="mayChange && accounts && categories.length && !form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add account</button>
   </div>
   <label v-if="companies.length" class="label mt-4 max-w-sm">
     Company
@@ -86,17 +92,17 @@ const remove = (account: Account) =>
       <option v-for="c in companies" :key="c.id" :value="c.id">{{ c.name }}</option>
     </select>
   </label>
-  <p v-else class="mt-6 text-slate-600">Each company has its own accounts, and there are no companies yet.</p>
+  <p v-else class="mt-6 text-muted-foreground">Each company has its own accounts, and there are no companies yet.</p>
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? 'Change account' : 'New account' }}</h2>
+    <h2 class="section-title">{{ form.id ? 'Change account' : 'New account' }}</h2>
     <div class="grid gap-4 sm:grid-cols-[1fr_2fr]">
       <label class="label">Code <input v-model="form.code" class="input uppercase" name="code" maxlength="20" required /></label>
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
     </div>
     <label class="flex items-start gap-3">
-      <input v-model="form.group" type="checkbox" class="mt-1 size-4 accent-teal-700" name="group" @change="tidy" />
+      <input v-model="form.group" type="checkbox" class="mt-0.5 check" name="group" @change="tidy" />
       <span>Group<span class="hint mt-0 block">A group holds other accounts. Nothing can be posted to it.</span></span>
     </label>
     <div class="grid gap-4 sm:grid-cols-2">
@@ -122,7 +128,7 @@ const remove = (account: Account) =>
       </label>
     </div>
     <label v-if="form.id && !form.group" class="flex items-center gap-3">
-      <input v-model="form.active" type="checkbox" class="size-4 accent-teal-700" name="active" /> Can be used
+      <input v-model="form.active" type="checkbox" class="check" name="active" /> Can be used
     </label>
     <div class="flex gap-3">
       <button class="button" :disabled="busy">Save</button>
@@ -130,11 +136,11 @@ const remove = (account: Account) =>
     </div>
   </form>
 
-  <p v-if="accounts && !categories.length" class="mt-6 text-slate-600">
+  <p v-if="accounts && !categories.length" class="mt-6 text-muted-foreground">
     Accounts need categories, and there are none yet.
-    <RouterLink v-if="session.can('dimensions.manage')" to="/categories" class="text-teal-700 underline">Add the first one</RouterLink>
+    <RouterLink v-if="session.can('dimensions.manage')" to="/categories" class="link">Add the first one</RouterLink>
   </p>
-  <p v-else-if="accounts && !accounts.length" class="mt-6 text-slate-600">There are no accounts yet.</p>
+  <p v-else-if="accounts && !accounts.length" class="mt-6 text-muted-foreground">There are no accounts yet.</p>
   <div v-if="accounts?.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">
       <thead>
@@ -143,15 +149,15 @@ const remove = (account: Account) =>
       <tbody>
         <tr v-for="{ row: a, depth } in inOrder(accounts)" :key="a.id">
           <td>
-            <span class="block" :class="{ 'font-semibold': a.group }" :style="{ paddingLeft: `${depth * 1.5}rem` }">
-              <span class="font-normal text-slate-600">{{ a.code }}</span> {{ a.name }}
+            <span class="block" :class="{ 'font-medium': a.group }" :style="{ paddingLeft: `${depth * 1.5}rem` }">
+              <span class="font-mono text-xs font-normal text-muted-foreground">{{ a.code }}</span> {{ a.name }}
             </span>
           </td>
           <td>{{ categories.find((c) => c.id === a.categoryId)?.name }}</td>
           <td>
             {{ a.group ? 'Group' : (accountTypes[a.type]?.name ?? a.type) }}
-            <span v-if="a.control" class="block text-slate-600">Control account</span>
-            <span v-if="!a.active" class="block text-slate-600">Switched off</span>
+            <span v-if="a.control" class="badge ml-1.5"><Lock class="size-3" aria-hidden="true" />Control account</span>
+            <span v-if="!a.active" class="badge ml-1.5">Switched off</span>
           </td>
           <td>{{ a.group ? '' : (a.currency ?? company?.currency) }}</td>
           <td v-if="mayChange"><RowActions :name="a.name" :busy="busy" @change="edit(a)" @remove="remove(a)" /></td>

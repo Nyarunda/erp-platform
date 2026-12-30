@@ -1,0 +1,5 @@
+{"feature": "app-design", "title": "App design", "scripts": [
+  {"id": "1", "title": "Use the menu and colours", "who": "Any user", "where": "Any page, on a computer", "prepare": "Sign in",
+   "steps": ["Open a few pages from the menu at the side", "Press the button at the left of the top bar, then load the page again", "Press it once more to bring the menu back", "Press the button at the right of the top bar until the page is dark, then load the page again"], "expected": "The menu stays away until you bring it back, and the page stays dark. All text is easy to read", "covers": ["acceptance 2", "acceptance 4"]},
+  {"id": "2", "title": "Use the app on a phone", "who": "Administrator", "where": "Accounts and Users, on a phone", "prepare": "Sign in on a phone",
+   "steps": ["Press the menu button at the top left and choose Accounts", "Slide the table sideways", "Open Users from the menu and press Add user"], "expected": "The menu closes after each choice, only the table slides, and the form fits the screen", "covers": ["acceptance 3", "acceptance 5"]}]}

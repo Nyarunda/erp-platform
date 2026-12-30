@@ -82,6 +82,7 @@ The database holds the posting functions, row security and balances, so the fina
 | Money in Go | shopspring/decimal. Go has no built-in decimal type, and `float64` is never used for money |
 | Money in the browser | The API sends amounts as text, because JavaScript numbers lose precision. The server does every calculation that is saved or reported |
 | Screens | Vue 3 with TypeScript, Vite, Vue Router, Pinia and Tailwind CSS |
+| Look | Named colours for light and dark in `style.css`, the Geist font and Lucide icons, all from our own server. See [app design](features/app-design/requirements.md) |
 | Web server | Go's standard library. No web framework is needed |
 
 **What the trial showed.** On PostgreSQL 16 and 18, Go kept tenants apart on shared connections, and 20-digit amounts stayed exact through pgx, sqlc, decimal and JSON. Two points for later items:

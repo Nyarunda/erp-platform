@@ -21,9 +21,9 @@ async function copy() {
 </script>
 
 <template>
-  <section class="card my-6 border-teal-700" aria-labelledby="link-title">
-    <h2 id="link-title" class="text-lg font-semibold">Set-up link for {{ name }}</h2>
-    <p class="mt-1 text-slate-600">
+  <section class="card my-6 border-ring" aria-labelledby="link-title">
+    <h2 id="link-title" class="section-title">Set-up link for {{ name }}</h2>
+    <p class="mt-1 text-muted-foreground">
       Send this link to {{ name }} privately. It works once, for 72 hours, and is not shown again.
     </p>
     <div class="mt-4 flex flex-wrap gap-3">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { call, type Dimension, type Value } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
@@ -66,16 +67,16 @@ const remove = (address: string) =>
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Dimensions</h1>
-    <button v-if="mayChange && !form" type="button" class="button" @click="edit()">Add dimension</button>
+    <h1 class="page-title">Dimensions</h1>
+    <button v-if="mayChange && !form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add dimension</button>
   </div>
-  <p class="mt-2 text-slate-600">
+  <p class="mt-2 text-muted-foreground">
     Dimensions are what you compare results by, such as branch, product or fund. Do not add single customers, members or students here.
   </p>
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? 'Change dimension' : 'New dimension' }}</h2>
+    <h2 class="section-title">{{ form.id ? 'Change dimension' : 'New dimension' }}</h2>
     <div class="grid gap-4 sm:grid-cols-[1fr_2fr]">
       <label class="label">Code <input v-model="form.code" class="input uppercase" name="code" maxlength="20" required /></label>
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
@@ -83,7 +84,7 @@ const remove = (address: string) =>
     <fieldset v-if="companies.length" class="space-y-2">
       <legend class="label">Companies that use it</legend>
       <label v-for="c in companies" :key="c.id" class="flex items-center gap-3">
-        <input v-model="form.companyIds" type="checkbox" class="size-4 accent-teal-700" :value="c.id" /> {{ c.name }}
+        <input v-model="form.companyIds" type="checkbox" class="check" :value="c.id" /> {{ c.name }}
       </label>
     </fieldset>
     <div class="flex gap-3">
@@ -92,11 +93,11 @@ const remove = (address: string) =>
     </div>
   </form>
 
-  <p v-if="dimensions && !dimensions.length" class="mt-6 text-slate-600">There are no dimensions yet.</p>
+  <p v-if="dimensions && !dimensions.length" class="mt-6 text-muted-foreground">There are no dimensions yet.</p>
   <section v-for="d in dimensions" :key="d.id" class="card mt-6" :aria-label="d.name">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 class="text-lg font-semibold">{{ d.name }}</h2>
+        <h2 class="section-title">{{ d.name }}</h2>
         <p class="hint">{{ d.code }}, used by {{ usedBy(d) }}</p>
       </div>
       <div v-if="mayChange" class="flex flex-wrap justify-end gap-2">
@@ -105,7 +106,7 @@ const remove = (address: string) =>
       </div>
     </div>
 
-    <form v-if="valueForm?.dimensionId === d.id" class="mt-4 space-y-4 rounded-md bg-slate-50 p-4" @submit.prevent="saveValue(valueForm)">
+    <form v-if="valueForm?.dimensionId === d.id" class="mt-4 space-y-4 rounded-lg bg-muted/60 p-4" @submit.prevent="saveValue(valueForm)">
       <h3 class="font-semibold">{{ valueForm.id ? 'Change value' : 'New value' }}</h3>
       <div class="grid gap-4 sm:grid-cols-[1fr_2fr_2fr]">
         <label class="label">Code <input v-model="valueForm.code" class="input uppercase" name="code" maxlength="20" required /></label>
@@ -113,11 +114,11 @@ const remove = (address: string) =>
         <label class="label">Inside <ParentSelect v-model="valueForm.parentId" :rows="groups(d, valueForm.id)" top="No group" /></label>
       </div>
       <label class="flex items-start gap-3">
-        <input v-model="valueForm.group" type="checkbox" class="mt-1 size-4 accent-teal-700" name="group" />
+        <input v-model="valueForm.group" type="checkbox" class="mt-0.5 check" name="group" />
         <span>Group<span class="hint mt-0 block">A group, such as a region, holds other values. It cannot be used on entries itself.</span></span>
       </label>
       <label v-if="valueForm.id && !valueForm.group" class="flex items-center gap-3">
-        <input v-model="valueForm.active" type="checkbox" class="size-4 accent-teal-700" name="active" /> Can be used
+        <input v-model="valueForm.active" type="checkbox" class="check" name="active" /> Can be used
       </label>
       <p v-if="valueForm.id" class="hint">Moving a value also changes which users can see it.</p>
       <div class="flex gap-3">
@@ -126,7 +127,7 @@ const remove = (address: string) =>
       </div>
     </form>
 
-    <p v-if="!d.values.length" class="mt-4 text-slate-600">No values yet.</p>
+    <p v-if="!d.values.length" class="mt-4 text-muted-foreground">No values yet.</p>
     <div v-else class="mt-4 overflow-x-auto">
       <table class="table">
         <thead class="sr-only">
@@ -135,11 +136,11 @@ const remove = (address: string) =>
         <tbody>
           <tr v-for="{ row: v, depth } in inOrder(d.values)" :key="v.id">
             <td>
-              <span class="block" :class="{ 'font-semibold': v.group }" :style="{ paddingLeft: `${depth * 1.5}rem` }">
-                <span class="font-normal text-slate-600">{{ v.code }}</span> {{ v.name }}
+              <span class="block" :class="{ 'font-medium': v.group }" :style="{ paddingLeft: `${depth * 1.5}rem` }">
+                <span class="font-mono text-xs font-normal text-muted-foreground">{{ v.code }}</span> {{ v.name }}
               </span>
             </td>
-            <td>{{ v.active ? '' : 'Switched off' }}</td>
+            <td><span v-if="!v.active" class="badge">Switched off</span></td>
             <td v-if="mayChange"><RowActions :name="v.name" :busy="busy" @change="editValue(d, v)" @remove="remove(`dimension-values/${v.id}`)" /></td>
           </tr>
         </tbody>

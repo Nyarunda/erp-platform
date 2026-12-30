@@ -9,6 +9,12 @@ You need your organisation code, your email, your password and the 6-digit code 
 - **Lost password or phone:** ask your administrator for a new link.
 - You are signed out after 30 minutes without use, and after 12 hours in any case.
 
+## Find your way
+
+- The **menu** is at the side and shows the pages you may open. The button at the left of the top bar puts it away or brings it back. On a phone, that button opens the menu.
+- The button at the right of the top bar changes the **colours**: automatic, light or dark. Automatic follows your computer or phone.
+- **Sign out** is the button next to your name, at the bottom of the menu.
+
 ## Companies
 
 Open **Companies** and press **Add company**. Each company keeps its own books in its own currency.
