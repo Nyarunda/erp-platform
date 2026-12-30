@@ -7,6 +7,8 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Item | Left to check |
 | --- | --- |
 | Finance and reporting design, revision 2 | Owner's review of the recommended decisions |
+| Core modules design | Owner's review of the [decisions to confirm](../docs/core/design.md#decisions-to-confirm) |
+| Core ERP first, industry apps by client | Nothing |
 | Application stack: Go, Vue and Tailwind CSS | Libraries are proven in item 1 |
 
 ## Next, in order
@@ -20,16 +22,23 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | 5 | Posting service and journals | The heart of the system | A journal posts, reverses and refuses every invalid case in the design |
 | 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
-| 8 | Posting policies | Industry apps need automatic accounts | A finance administrator changes an account rule without code |
-| 9 | Parties, open items and aged balances | Money owed and due | Aged balances equal the control account on any date |
-| 10 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
-| 11 | Budgets | Planned against actual | One report shows actual, budget, variance and last year |
-| 12 | Tax and bank matching | Needed before a client goes live | A tax return and a bank reconciliation agree with the ledger |
-| 13 | First industry app: SACCO loans and deposits | Proves that the core needs no change | A loan is paid out and repaid with no change to the posting service |
+| 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |
+| 9 | Payables and receivables | Procurement ends in a supplier invoice, so this comes first | Service invoices, payments and advances post, and aged balances equal the control account on any date |
+| 10 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
+| 11 | Inventory | Procurement needs somewhere to receive goods | Stock is received, issued, transferred and counted, and its value equals the ledger |
+| 12 | Procurement | Joins items, stock and payables | A request becomes an order, receipt, matched invoice and payment |
+| 13 | Fixed assets and depreciation | Assets are bought through procurement | A bought asset is depreciated each month and sold, and the register equals the ledger |
+| 14 | Budgets and spending control | Needs actual costs and orders to compare | An order above the available budget is stopped, and one report shows budget, actual, commitments and available |
+| 15 | Bank matching and tax return | Needed before a client goes live | Both agree with the ledger |
+| 16 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
+
+The setup screens for each area are part of its feature. Items 1 to 16 together are the first release.
 
 ## Later
 
-- Insurance, schools and property apps with their report packs
+- Industry apps with their report packs, such as SACCO, insurance, schools and property. Client demand sets the order. Each must work with no change to the posting service
+- Sales quotations, orders and price lists
+- First in, first out stock value
 - Group consolidation with eliminations and minority shares
 - Currency revaluation
 - IFRS 18 and country statement layouts
@@ -41,5 +50,5 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |
 | Tenant isolation | Shared tables with row security | Item 2 |
-| First industry app | SACCO | Item 13 |
-| Countries and accounting standard | General layout first, then the first client's | Item 12 |
+| Stock value method | Weighted average, no negative stock | Item 11 |
+| Countries and accounting standard | General layout first, then the first client's | Item 8 for tax |

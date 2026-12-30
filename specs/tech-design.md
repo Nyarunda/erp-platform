@@ -1,6 +1,6 @@
 # Technical design
 
-The full finance design, with tables and test results, is in [docs/finance/design.md](../docs/finance/design.md). This page holds the decisions that every feature must follow.
+The full designs are in [finance](../docs/finance/design.md), with test results, and [core modules](../docs/core/design.md). This page holds the decisions that every feature must follow.
 
 ## Shape
 
@@ -8,24 +8,31 @@ One application with clear internal modules. It is not split into separate servi
 
 ```mermaid
 flowchart TD
-  subgraph Apps[Industry apps]
+  subgraph Apps[Industry apps: later, by client]
     sacco[SACCO] ~~~ ins[Insurance] ~~~ prop[Property] ~~~ sch[Schools]
   end
+  subgraph Mods[Core modules]
+    items[Items] ~~~ inv[Inventory] ~~~ proc[Procurement] ~~~ fa[Fixed assets]
+    ap[Payables] ~~~ ar[Receivables] ~~~ bud[Budgets]
+  end
+  Apps -->|documents| Mods
   Apps -->|posting request| core
-  subgraph core[Finance core]
+  Mods -->|posting request| core
+  subgraph core[Finance engine]
     pol[Posting policies] --> dim[Dimensions] --> posting[Posting service] --> gl[Ledger, balances, open items]
     gl --> rep[Report engine]
   end
   core --> plat[Platform: tenants, access, audit, app install]
 ```
 
-Apps call the core through its interfaces and never write to its tables.
+Modules and apps call the finance engine through its interfaces and never write to its tables. Apps call the core modules in the same way.
 
 | Interface | Does |
 | --- | --- |
 | Post | Checks and writes one balanced batch; a repeated request posts once |
 | Reverse | Posts the opposite batch and frees what the original settled |
 | Settle | Applies receipts and payments to open items |
+| Check budget | Checks the available amount and reserves it in one step |
 | Periods | Opens, closes and reopens periods and years |
 | Report | Runs a report definition for a company, period and breakdown |
 
@@ -40,6 +47,11 @@ Apps call the core through its interfaces and never write to its tables.
 | Busy accounts | Each balance may be spread over up to four rows | Users posting to one bank account wait less | Recommended, prototyped |
 | Dimensions | Unlimited, in trees, stored as dimension sets | New analysis without new columns | Decided |
 | Branch or fund balance | Clearing lines are added automatically | Each branch has its own balance sheet | Recommended, prototyped |
+| Module detail | Stock, assets and open items are written in the same transaction as the ledger | Each module always agrees with its control account | Recommended |
+| Stock value | Weighted average for each location; no negative stock; late costs are new entries | Exact cost, and nothing posted is rewritten | Recommended, rules simulated |
+| Goods received | Posted at once against goods received not invoiced | Stock and debts are right before the invoice arrives | Recommended |
+| Depreciation | Main book posts, other books report; one run with a preview | Tax and accounting lives can differ | Recommended |
+| Budget control | Requests reserve and orders commit, under a lock | Overspending is stopped before the order | Recommended |
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Recommended |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
@@ -49,7 +61,7 @@ Apps call the core through its interfaces and never write to its tables.
 
 ### Stored balances are an exception
 
-Our general rule is to compute balances and never store them twice. Period balances break it for speed, under three conditions: only the posting service writes them, they can be rebuilt from the ledger, and a nightly check reports any difference.
+Our general rule is to compute balances and never store them twice. Period balances and stock balances break it for speed and safe checking of quantity, under three conditions: only the posting service writes them, they can be rebuilt from their entries, and a nightly check reports any difference.
 
 ### Go, Vue and the ledger
 
@@ -89,9 +101,10 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 - **Finance rules:** tested against a real PostgreSQL database, including two users posting at once.
 - **Every table:** a test shows that one tenant cannot see another's rows.
+- **Modules:** each one agrees with its control account after random sequences of receipts, issues, invoices, reversals and runs.
 - **Statements:** balance sheet balances, cash flow agrees with cash, aged balances agree with the control account.
 - **Speed:** a year-to-date statement within 2 seconds at the 95th percentile, on 5 million ledger lines on the target server.
 
 ## Not designed in detail yet
 
-Posting policy format, tax, bank matching, revaluation, budget approval, access roles, app installation and client-server deployment. Each gets its own feature spec.
+Posting policy format, tax, bank matching, revaluation, approval steps, access roles, app installation and client-server deployment. Each gets its own feature spec.

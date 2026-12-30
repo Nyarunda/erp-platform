@@ -1,6 +1,6 @@
 # ERP platform
 
-One ERP platform for SACCOs, insurance, property management, schools and other businesses. Every industry app uses the same finance core, and differences between clients are setup, not code.
+One ERP platform for many kinds of business. The core covers finance, items, inventory, procurement, fixed assets, payables, receivables and budgets. Apps for SACCOs, insurance, schools and others are built around it as clients need them. Differences between clients are setup, not code.
 
 **State:** design. There is no application code yet.
 
@@ -10,5 +10,6 @@ One ERP platform for SACCOs, insurance, property management, schools and other b
 | [specs/tech-design.md](specs/tech-design.md) | How it will be built, and the decisions so far |
 | [specs/roadmap.md](specs/roadmap.md) | What comes next, in order |
 | [docs/finance/design.md](docs/finance/design.md) | Full finance and reporting design |
+| [docs/core/design.md](docs/core/design.md) | Items, inventory, procurement, assets, payables, receivables and budgets |
 | [AGENTS.md](AGENTS.md) | Rules for everyone who changes this repository |
 | [docs/source](docs/source) | The first two finance documents, kept unchanged |

@@ -71,7 +71,7 @@ The prototype contains no code from either product.
 
 ```mermaid
 flowchart TD
-  apps[Industry apps] --> post[Posting service]
+  apps[Core modules and industry apps] --> post[Posting service]
   post --> led[Ledger entries: never changed]
   post --> bal[Period balances: same transaction]
   post --> items[Subledger open items]
@@ -337,11 +337,10 @@ Read these as evidence for the approach, not as a capacity promise:
 
 ## Open decisions
 
-Each has a recommendation that the design above already assumes.
+Each has a recommendation that the design above already assumes. Decided on 30 December 2026: the core ERP comes first, and industry apps follow in the order clients need them. The other core modules are in the [core modules design](../core/design.md).
 
 | Decision | Recommendation | Why |
 | --- | --- | --- |
-| First industry add-on, after the shared core | SACCO | It tests loans, deposits, interest and branches together |
 | Tenant isolation | Shared tables with row security; a separate database for clients who need one | Same schema for cloud and on-premises |
 | Database | PostgreSQL | Row security and exact snapshots are built in; the prototype uses both |
 | Currency in the first release | All three amounts stored from day one; revaluation can follow | Adding amounts later means rewriting history |

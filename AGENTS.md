@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Project | Multi-industry ERP on a shared finance core |
+| Project | Core ERP on one finance engine, with industry apps built around it later |
 | State | Design. No application code yet |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries are proposals until roadmap item 1 is done: see [tech-design](specs/tech-design.md) |
 | Tests and commands | None yet. Roadmap item 1 adds them here |
@@ -17,6 +17,7 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 | [specs/tech-design.md](specs/tech-design.md) | How it is solved, with decisions and reasons |
 | [specs/roadmap.md](specs/roadmap.md) | Ordered work with done criteria |
 | [docs/finance/design.md](docs/finance/design.md) | Read before any finance change |
+| [docs/core/design.md](docs/core/design.md) | Read before any change to items, inventory, procurement, assets, payables, receivables or budgets |
 
 ## Git
 
@@ -26,15 +27,16 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 
 ## Finance rules
 
-1. Only the posting service writes ledger entries, period balances and open items.
+1. Only the posting service writes ledger entries, period balances, open items, and stock, asset and budget control entries. A document's detail and its ledger lines are written in one transaction.
 2. Posted rows are never updated or deleted. Corrections are new batches: reversal, reclassification or adjustment.
 3. Every batch balances, in total and for each value of the balancing dimension.
-4. Period balances are the one stored total allowed. They are written in the same transaction as the ledger, can be rebuilt from it, and are compared with it every night. Do not store any other balance.
+4. Period balances and stock balances are the only stored totals allowed. They are written in the same transaction as their entries, can be rebuilt from them, and are compared with them every night. Do not store any other balance.
 5. Every table has `tenant_id` in its key and row security switched on. Every key between tables includes it.
 6. Money is a decimal type, never floating point: no `float64` in Go, and amounts travel to the browser as text. Store transaction, account and company amounts.
-7. Members, students, tenants, suppliers and policies are parties or contracts, never dimensions.
+7. Members, students, tenants, suppliers and policies are parties or contracts, and items are items. None of them is a dimension.
 8. Account choice, tax, statement layout and country rules are setup. Do not write them into code, and do not copy the posting service for a country or client.
-9. A year is closed and reopened only through its functions, with a logged reason.
+9. Stock never goes negative, and a late cost is a new entry. Never recalculate posted stock movements.
+10. A year is closed and reopened only through its functions, with a logged reason.
 
 ## Security rules
 
