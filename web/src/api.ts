@@ -251,6 +251,8 @@ export interface DimensionRule {
 export interface PostingRules {
   balancing: { dimensionId: number; clearingAccountId: number } | null
   journalLimit: string | null
+  /** The time zone in which a date after today is refused, or null when later dates are fine. */
+  todayIn: string | null
   /** Whether the company has postings. */
   posted: boolean
   rules: DimensionRule[]
@@ -262,6 +264,11 @@ export interface Activity {
   user: string | null
   action: string
   detail: string
+}
+
+/** An earlier journal with the same reference. */
+export interface UsedReference extends JournalRef {
+  date: string
 }
 
 export interface Named {

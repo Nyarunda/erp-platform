@@ -251,6 +251,29 @@ ON CONFLICT (tenant_id, company_id) DO UPDATE SET amount = excluded.amount;
 -- name: DeleteJournalLimit :exec
 DELETE FROM journal_limits WHERE company_id = @company_id;
 
+-- name: GetTimeZone :one
+SELECT time_zone FROM date_limits WHERE company_id = @company_id;
+
+-- name: IsTimeZone :one
+SELECT is_time_zone(@name);
+
+-- name: SetTimeZone :exec
+INSERT INTO date_limits (tenant_id, company_id, time_zone) VALUES (current_tenant_id(), @company_id, @time_zone)
+ON CONFLICT (tenant_id, company_id) DO UPDATE SET time_zone = excluded.time_zone;
+
+-- name: DeleteTimeZone :exec
+DELETE FROM date_limits WHERE company_id = @company_id;
+
+-- name: FindReference :one
+-- The latest journal with this reference that still counts, if a line of it is within the user's reach.
+SELECT b.batch_id, b.source_id, to_char(b.posting_date, 'YYYY-MM-DD') AS day FROM gl_batches b
+WHERE b.company_id = @company_id AND b.source_type = 'journal' AND b.reference <> '' AND lower(b.reference) = lower(@reference)
+  AND b.reverses_batch_id IS NULL
+  AND NOT EXISTS (SELECT FROM gl_batches r WHERE r.tenant_id = b.tenant_id AND r.company_id = b.company_id AND r.reverses_batch_id = b.batch_id)
+  AND (@everything::boolean OR EXISTS (SELECT FROM gl_entries e JOIN dimension_set_entries s USING (tenant_id, dimension_set_id)
+    WHERE e.tenant_id = b.tenant_id AND e.company_id = b.company_id AND e.batch_id = b.batch_id AND s.value_id = ANY (@reach::int[])))
+ORDER BY b.batch_id DESC LIMIT 1;
+
 -- name: GetJournalNumber :one
 SELECT source_id FROM gl_batches WHERE company_id = @company_id AND batch_id = @batch_id;
 

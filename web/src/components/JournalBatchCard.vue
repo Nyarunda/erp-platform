@@ -22,7 +22,10 @@ async function work(check: boolean) {
     `${check ? 'Checking' : 'Posting'} ${props.batch.name}`,
     props.drafts.toSorted((a, b) => a.id - b.id),
     (d) => `${draftName(d)}, ${draftTotal(d)}`,
-    (d) => call('POST', `companies/${props.companyId}/journal-drafts/${d.id}/post`, { version: d.version, check }),
+    async (d) => {
+      const answer = await call<{ warning?: string }>('POST', `companies/${props.companyId}/journal-drafts/${d.id}/post`, { version: d.version, check })
+      return answer?.warning
+    },
   )
   if (!check) emit('posted', done - problems.length)
 }

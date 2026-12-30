@@ -179,6 +179,7 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"GET /api/companies/1/journal-approval": false,
 	"GET /api/companies/1/journal-batches":  false, "POST /api/companies/1/journal-batches": false,
 	"PUT /api/companies/1/journal-batches/1": false, "DELETE /api/companies/1/journal-batches/1": false,
+	"GET /api/companies/1/journal-reference": false,
 	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
 	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
 

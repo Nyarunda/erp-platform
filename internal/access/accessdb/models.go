@@ -169,6 +169,12 @@ type Company struct {
 	Currency  string
 }
 
+type DateLimit struct {
+	TenantID  int32
+	CompanyID int32
+	TimeZone  string
+}
+
 type Dimension struct {
 	TenantID    int32
 	DimensionID int32
