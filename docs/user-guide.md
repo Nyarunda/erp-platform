@@ -41,10 +41,16 @@ To move an account, press **Change** and choose another group. To stop using one
 
 A dimension is what you compare results by, such as branch, product or fund.
 
-1. Open **Dimensions**, press **Add dimension** and choose the companies that use it.
-2. Press **Add value** for each entry. Select **Group** for one that holds others, such as a region.
+1. Open **Dimensions**. With no dimensions yet, **Start with branch and activity** adds the two that most organisations use.
+2. Press **Add dimension** for any other, and choose the companies that use it. There is no limit on how many you add.
+3. **Column on lines** sets its place on a journal: 1 comes first. Leave it empty for a dimension that you seldom use. It then stays hidden until you press **More dimensions** on the journal, or until a line needs it.
+4. Press **Add value** for each entry. Select **Group** for one that holds others, such as a region.
 
 Do not add single customers, members or students. They get their own records later. Moving a value to another group also changes which users can see it.
+
+### Combinations that are not allowed
+
+Some values do not belong together, such as a branch and an activity that it does not have. Under **Combinations that are not allowed**, press **Add combination** and choose the two values. **Any value** stands for the whole dimension, and a group for everything in it. Nobody can then post a line that has both. It counts for all companies. What is posted already stays, and can still be reversed.
 
 ## Fiscal years and periods
 
@@ -77,7 +83,7 @@ Open **Posting rules** and choose the company. A change counts from the next pos
 | --- | --- |
 | Required | Must have a value |
 | Default | Gets this value when it has none |
-| Within | Must have this value, or one inside it |
+| Within | Must have this value, or one inside it. A single value is filled in for you |
 | Blocked | Must not have a value |
 | Optional | Has no rule here, also when a group above has one |
 

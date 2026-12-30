@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import type { Account, Category } from '../api'
 import { answers, branches, me, open, press, sent, type Page } from '../testing'
 import { inOrder, outside } from '../tree'
@@ -16,7 +16,11 @@ const accounts: Account[] = [
   { ...account, id: 13, code: '1500', name: 'Other assets', group: true },
   { ...account, id: 14, code: '2000', name: 'Debts', categoryId: 2, group: true },
 ]
-const branch = { id: 3, code: 'BRANCH', name: 'Branch', companyIds: [5], values: branches }
+const branch = { id: 3, code: 'BRANCH', name: 'Branch', column: 1, companyIds: [5], values: branches }
+
+beforeEach(() => {
+  answers['GET dimension-combinations'] = { body: [] }
+})
 
 const submit = async (page: Page) => {
   await page.get('main form').trigger('submit')
@@ -79,7 +83,7 @@ test('adds a dimension and a value inside a group', async () => {
   await page.get('[name=code]').setValue('PRODUCT')
   await page.get('[name=name]').setValue('Product')
   await submit(page)
-  expect(bodyOf('POST dimensions')).toMatchObject({ code: 'PRODUCT', companyIds: [5] })
+  expect(bodyOf('POST dimensions')).toMatchObject({ code: 'PRODUCT', column: 2, companyIds: [5] })
 
   await press(page, 'Add value to Branch')
   expect(options(page, 'parent')).toEqual(['No group', 'COAST Coast'])
@@ -88,6 +92,39 @@ test('adds a dimension and a value inside a group', async () => {
   await page.get('[name=parent]').setValue(31)
   await submit(page)
   expect(bodyOf('POST dimension-values')).toMatchObject({ dimensionId: 3, code: 'MLD', parentId: 31, group: false, active: true })
+})
+
+test('starts with branch and activity', async () => {
+  answers['GET dimensions'] = { body: [] }
+  answers['POST dimensions'] = {}
+  const page = await open('/dimensions')
+  await press(page, 'Start with branch and activity')
+  expect(sent.filter((s) => s.address === 'POST dimensions').map((s) => s.body)).toMatchObject([
+    { code: 'BRANCH', column: 1, companyIds: [5] }, { code: 'ACTIVITY', column: 2, companyIds: [5] },
+  ])
+})
+
+test('changes which dimensions show, and what cannot be used together', async () => {
+  const product = { id: 4, code: 'PRODUCT', name: 'Product', column: 2, companyIds: [5], values: [{ ...branches[2]!, id: 41, dimensionId: 4, code: 'LOANS', name: 'Loans' }] }
+  answers['GET dimensions'] = { body: [branch, product] }
+  answers['GET dimension-combinations'] = { body: [{ id: 7, firstDimensionId: 3, firstValueId: 31, secondDimensionId: 4, secondValueId: null }] }
+  answers['PUT dimensions/4'] = {}
+  answers['POST dimension-combinations'] = {}
+  answers['DELETE dimension-combinations/7'] = {}
+  const page = await open('/dimensions')
+  await press(page, 'Change Product')
+  await page.get('[name=column]').setValue('')
+  await submit(page)
+  expect(bodyOf('PUT dimensions/4')).toMatchObject({ column: null })
+
+  await press(page, 'Add combination')
+  await page.get('[name=value1]').setValue(33)
+  await page.get('[name=value2]').setValue(41)
+  await submit(page)
+  expect(bodyOf('POST dimension-combinations')).toEqual({ firstDimensionId: 3, firstValueId: 33, secondDimensionId: 4, secondValueId: 41 })
+  await press(page, 'Remove Branch Coast and everything in it with any Product')
+  await press(page, 'Remove')
+  expect(sent.some((s) => s.address === 'DELETE dimension-combinations/7')).toBe(true)
 })
 
 test('removes a category only after a second press', async () => {

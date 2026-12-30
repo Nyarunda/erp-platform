@@ -3,12 +3,12 @@ import { Check, Plus, TriangleAlert, X } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  call, type Account, type Dimension, type Draft, type FiscalYear, type Journal, type JournalLine, type JournalRef, type JournalText,
+  call, type Account, type Combination, type Dimension, type Draft, type FiscalYear, type Journal, type JournalLine, type JournalRef, type JournalText,
   type PostingRules,
 } from '../api'
 import AccountInput from '../components/AccountInput.vue'
 import ErrorNote from '../components/ErrorNote.vue'
-import { emptyLine, isEmpty, money, net, newKey, plain, ruleFor, sum, today, toUnits } from '../journals'
+import { emptyLine, isEmpty, money, net, newKey, notTogether, plain, ruleFor, sum, today, toUnits } from '../journals'
 import { monthName } from '../periods'
 import { indent, inOrder } from '../tree'
 import { useAction } from '../useAction'
@@ -38,6 +38,8 @@ const draft = ref<{ id: number; version: number }>()
 const savedNote = ref('')
 const accounts = ref<Account[]>([])
 const dimensions = ref<Dimension[]>([])
+const combinations = ref<Combination[]>([])
+const showAll = ref(false)
 const years = ref<FiscalYear[]>([])
 const rules = ref<PostingRules>({ balancing: null, journalLimit: null, rules: [] })
 const key = newKey() // one for this page, so that a second press cannot post twice
@@ -47,14 +49,16 @@ const choices = computed(() => accounts.value.filter((a) => !a.group && !a.contr
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, y, r] = await Promise.all([
+  const [a, d, c, y, r] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
+    call<Combination[]>('GET', 'dimension-combinations'),
     call<FiscalYear[]>('GET', `${from}/years`),
     call<PostingRules>('GET', `${from}/posting-rules`),
   ])
   accounts.value = a
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
+  combinations.value = c
   years.value = y
   rules.value = r
   form.value = await start(from)
@@ -95,14 +99,22 @@ function setValue(l: JournalLine, d: Dimension, value: number | null) {
   if (value) l.valueIds.push(value)
 }
 
-/** Fills in the default values of the account, and clears what it does not allow. */
+/** The columns: the numbered dimensions, and the others as soon as a line needs or has a value for them. */
+const columns = computed(() =>
+  dimensions.value.filter((d) =>
+    showAll.value || d.column !== null || d.id === rules.value.balancing?.dimensionId ||
+    form.value?.lines.some((l) => valueOf(l, d) || ['required', 'within'].includes((l.accountId && ruleOf(l, d)?.rule) || ''))))
+const hidden = computed(() => dimensions.value.length - columns.value.length)
+
+/** Fills in the values that the account asks for, and clears what it does not allow. */
 function setAccount(l: JournalLine, id: number) {
   l.accountId = id
   if (!otherCurrency(l)) l.currencyAmount = ''
   for (const d of dimensions.value) {
     const rule = ruleOf(l, d)
     if (rule?.rule === 'blocked') setValue(l, d, null)
-    if (rule?.rule === 'default' && !valueOf(l, d)) setValue(l, d, rule.valueId)
+    const only = rule?.rule === 'default' || (rule?.rule === 'within' && d.values.some((v) => v.id === rule.valueId && !v.group && v.active))
+    if (only && !valueOf(l, d)) setValue(l, d, rule!.valueId)
   }
 }
 
@@ -131,6 +143,10 @@ const findings = computed<Finding[]>(() => {
   ]
   const unfinished = f.lines.findIndex((l) => !isEmpty(l) && (!l.accountId || !net(l) || [l.debit, l.credit, l.currencyAmount].some(isWrong) || (otherCurrency(l) && !toUnits(l.currencyAmount))))
   if (unfinished >= 0) list.push({ state: 'wrong', text: `Line ${unfinished + 1} is not finished` })
+  for (const [i, l] of f.lines.entries()) {
+    const pair = notTogether(combinations.value, dimensions.value, l.valueIds)
+    if (pair) list.push({ state: 'wrong', text: `Line ${i + 1}: ${pair[0]} and ${pair[1]} cannot be used together` })
+  }
   const balancing = dimensions.value.find((d) => d.id === rules.value.balancing?.dimensionId)
   if (balancing && balanced && unfinished < 0) list.push(balancingFinding(balancing, used))
   return list
@@ -224,7 +240,7 @@ async function post(f: NonNullable<typeof form.value>) {
               <thead>
                 <tr class="text-muted-foreground *:h-10 *:border-b *:border-border *:px-1.5 *:font-medium">
                   <th class="w-8 pl-4!"><span class="sr-only">Line</span></th><th class="min-w-52">Account</th><th class="min-w-36">Note</th>
-                  <th v-for="d in dimensions" :key="d.id" class="min-w-36">{{ d.name }}</th>
+                  <th v-for="d in columns" :key="d.id" class="min-w-36">{{ d.name }}</th>
                   <th v-if="hasOtherCurrency" class="min-w-32 text-right">In its currency</th>
                   <th class="min-w-32 text-right">Debit</th><th class="min-w-32 text-right">Credit</th><th class="w-10"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -236,7 +252,7 @@ async function post(f: NonNullable<typeof form.value>) {
                     <AccountInput :model-value="l.accountId" :accounts="choices" list="accounts" :aria-label="`Account of line ${i + 1}`" @update:model-value="setAccount(l, $event)" />
                   </td>
                   <td><input v-model="l.note" class="input mt-0" maxlength="200" :aria-label="`Note of line ${i + 1}`" /></td>
-                  <td v-for="d in dimensions" :key="d.id">
+                  <td v-for="d in columns" :key="d.id">
                     <select class="input mt-0" :value="valueOf(l, d)" :disabled="ruleOf(l, d)?.rule === 'blocked'" :aria-label="`${d.name} of line ${i + 1}`" @change="setValue(l, d, Number(($event.target as HTMLSelectElement).value))">
                       <option value="">{{ ruleOf(l, d)?.rule === 'blocked' ? 'Not used' : ['required', 'within'].includes(ruleOf(l, d)?.rule ?? '') ? 'Choose' : 'None' }}</option>
                       <option v-for="{ row: v, depth } in inOrder(d.values)" v-show="v.active || v.id === valueOf(l, d)" :key="v.id" :value="v.id" :disabled="v.group || !v.active">{{ indent(depth) }}{{ v.name }}</option>
@@ -258,7 +274,10 @@ async function post(f: NonNullable<typeof form.value>) {
             </table>
           </div>
           <div class="flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
-            <button type="button" class="button-plain button-small mr-auto" @click="form.lines.push(lineOf(emptyLine()))"><Plus class="size-4" aria-hidden="true" />Add line</button>
+            <div class="mr-auto flex flex-wrap gap-2">
+              <button type="button" class="button-plain button-small" @click="form.lines.push(lineOf(emptyLine()))"><Plus class="size-4" aria-hidden="true" />Add line</button>
+              <button v-if="hidden" type="button" class="button-plain button-small" @click="showAll = true">More dimensions</button>
+            </div>
             <dl class="flex flex-wrap gap-6 tabular-nums">
               <div><dt class="text-xs text-muted-foreground">Debits</dt><dd class="font-medium">{{ money(debits) }}</dd></div>
               <div><dt class="text-xs text-muted-foreground">Credits</dt><dd class="font-medium">{{ money(credits) }}</dd></div>

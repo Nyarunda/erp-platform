@@ -17,8 +17,11 @@ const form = ref<{ key: string; date: string; reason: string }>()
 
 const address = (id: number | string, more = {}) => ({ path: `/journals/${id}`, query: { company: companyId.value, ...more } })
 const mayReverse = computed(() => may('journals.post') && journal.value?.complete && !journal.value.reverses && !journal.value.reversedBy)
-/** The dimensions that this journal uses, each in its own column. */
-const dimensions = computed(() => [...new Set((journal.value?.entries ?? []).flatMap((e) => e.values.map((v) => v.dimension)))].sort())
+/** The dimensions that this journal uses, each in its own column, in the order that was set up. */
+const dimensions = computed(() => {
+  const places = new Map((journal.value?.entries ?? []).flatMap((e) => e.values.map((v) => [v.dimension, v.column ?? Infinity] as const)))
+  return [...places.keys()].sort((a, b) => (places.get(a) === places.get(b) ? a.localeCompare(b) : places.get(a)! - places.get(b)!))
+})
 const valueOf = (e: Entry, dimension: string) => e.values.find((v) => v.dimension === dimension)?.name
 const total = (side: 'debit' | 'credit') => money(sum((journal.value?.entries ?? []).map((e) => toUnits(e[side]) ?? 0n)))
 const amount = (text: string) => (toUnits(text) ? shown(text) : '')

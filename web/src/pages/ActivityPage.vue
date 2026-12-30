@@ -54,6 +54,8 @@ const actions: Record<string, string> = {
   'journal.posted': 'Journal posted',
   'journal.reversed': 'Journal reversed',
   'posting_settings.changed': 'Posting settings changed',
+  'dimension_combination.added': 'Combination stopped',
+  'dimension_combination.removed': 'Combination allowed again',
   'dimension_rule.added': 'Dimension rule added',
   'dimension_rule.changed': 'Dimension rule changed',
   'dimension_rule.removed': 'Dimension rule removed',

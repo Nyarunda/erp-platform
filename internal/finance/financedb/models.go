@@ -69,6 +69,16 @@ type Dimension struct {
 	DimensionID int32
 	Code        string
 	Name        string
+	ColumnNo    *int32
+}
+
+type DimensionCombination struct {
+	TenantID          int32
+	CombinationID     int32
+	FirstDimensionID  int32
+	FirstValueID      *int32
+	SecondDimensionID int32
+	SecondValueID     *int32
 }
 
 type DimensionCompany struct {
