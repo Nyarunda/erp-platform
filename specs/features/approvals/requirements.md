@@ -90,5 +90,5 @@ Notifications stay inside the app for now. Email can be added behind the same fu
 | Question | Default if nobody answers |
 | --- | --- |
 | May every user choose their own substitute? | Yes, and it is recorded in the activity |
-| Must a reversal of a journal be approved too? | No. It needs a reason and is recorded |
+| Must a reversal of a journal be approved too? | No. It needs a reason and is recorded. The owner has not answered yet |
 | Is an approved journal posted by itself? | No. Someone who may post presses **Post** |

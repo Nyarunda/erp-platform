@@ -73,10 +73,10 @@ Nothing can be posted yet. Every later module, such as invoices, stock and depre
 
 - Trial balance and ledger detail: item 6
 - Posting policies, which choose accounts by themselves: item 8. Rules by type of document come with them
-- Open items and parties: item 9. Until then nothing can post to a control account
+- Open items: item 9. Lines on receivable and payable accounts came with [account types](../account-types/requirements.md)
 - Exchange rates and revaluation: item 18. The user types both amounts
 - Recurring journals, and accruals that reverse by themselves: these are period-end runs, items 14 and 18. Until then, copy a journal
-- Approval of journals before posting, and attachments
+- Approval of journals before posting, built later as [approvals](../approvals/requirements.md), and attachments
 - Closing a year: item 20
 
 ## Open questions
@@ -85,6 +85,6 @@ The owner confirmed all three defaults on 30 December 2026.
 
 | Question | Default if nobody answers |
 | --- | --- |
-| Must a second person approve a journal? | No. Someone can save a draft for a colleague to post |
+| Must a second person approve a journal? | No. Someone can save a draft for a colleague to post. A client can switch [approvals](../approvals/requirements.md) on since then |
 | May a reversal have an earlier date than its journal? | No |
 | May the balancing dimension change after the first posting? | Yes, and it is recorded. Earlier batches keep their lines, so a balance sheet for the new dimension is complete only from the change |

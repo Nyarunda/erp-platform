@@ -37,7 +37,7 @@ Each company has its own accounts. Add at least one category first.
 3. Select **Group** for a heading that only holds other accounts. For any other account, choose the **Type**, such as bank or receivable.
 4. Choose the group it belongs to under **Inside**, then press **Save**.
 
-To move an account, press **Change** and choose another group. To stop using one, clear **Can be used**. **Remove** works only while nothing uses the account. A **control account**, such as receivables, will be posted to by its own module only. Once something is posted to an account, its category, type and currency stay as they are.
+To move an account, press **Change** and choose another group. To stop using one, clear **Can be used**. **Remove** works only while nothing uses the account. A **control account**, such as receivables, takes a journal line only when the line names a customer or supplier. See [customers, suppliers and bank accounts](#customers-suppliers-and-bank-accounts). Accounts for stock and fixed assets wait for those parts of the system. Once something is posted to an account, its category, type and currency stay as they are.
 
 ## Dimensions
 
@@ -48,7 +48,7 @@ A dimension is what you compare results by, such as branch, product or fund.
 3. **Column on lines** sets its place on a journal: 1 comes first. Leave it empty for a dimension that you seldom use. It then stays hidden until you press **More dimensions** on the journal, or until a line needs it.
 4. Press **Add value** for each entry. Select **Group** for one that holds others, such as a region.
 
-Do not add single customers, members or students. They get their own records later. Moving a value to another group also changes which users can see it.
+Do not add single customers or suppliers. They have [their own pages](#customers-suppliers-and-bank-accounts). Members and students get their own records later. Moving a value to another group also changes which users can see it.
 
 ### Combinations that are not allowed
 

@@ -43,7 +43,7 @@ var postingRules = map[string]string{
 	"posting_value_blocked":       "Line {line}: {account} takes no value for {dimension}.",
 	"posting_value_within":        "Line {line}: for {account}, choose a value of {dimension} inside {subject}.",
 	"posting_combination":         "{subject} cannot be used together on one line.",
-	"posting_clearing_account":    "The clearing account {account} cannot be used. It must be switched on, be in the company's currency and not be a control account. Change it on the Posting rules page.",
+	"posting_clearing_account":    "The clearing account {account} cannot be used. It must be switched on, be in the company's currency and not be a control account. Change it in Finance setup.",
 	"posting_key_used":            "This journal was already posted with other content. Open Journals to see it.",
 	"posting_reversed_already":    "This journal is already reversed.",
 	"posting_reversal_itself":     "This journal is itself a reversal. Post a new journal instead.",

@@ -1,6 +1,6 @@
 # Finance core and reporting design, revision 2
 
-Revision 2 replaces the two documents in [`docs/source`](../source) where they differ. The prototype it mentions is a throwaway kept outside this repository.
+Revision 2 replaces the two documents in [`docs/source`](../source) where they differ. The prototype it mentions is a throwaway kept outside this repository. What it proved about statements is in [report cases](report-cases.md). Where the built tables differ from this page, the migrations in `db/migrations` are right, and the plan of each feature says why.
 
 Dec 30, 2026 · @Swart
 

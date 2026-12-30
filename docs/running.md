@@ -1,6 +1,6 @@
 # Running the system
 
-These steps are for development on your own computer. Installing on real servers gets its own feature.
+These steps are for development on your own computer. Installing on real servers gets its own feature, and the [roadmap](../specs/roadmap.md#before-the-first-real-client-goes-live) lists what it must bring.
 
 Each organisation has its own database. A small **directory** database, `erp`, says which one belongs to whom.
 
