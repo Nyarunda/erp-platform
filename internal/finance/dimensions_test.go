@@ -15,8 +15,7 @@ import (
 
 var ctx = context.Background()
 
-// setup makes tenants 1 and 2. Each has the branches MSA and NBO, the group COAST and the product
-// LOANS. The values are named by client and code.
+// setup makes a client with the branches MSA and NBO, the group COAST and the product LOANS.
 func setup(t *testing.T) (*database.DB, map[string]int32) {
 	t.Helper()
 	urls := testdb.New(t)
@@ -26,22 +25,22 @@ func setup(t *testing.T) (*database.DB, map[string]int32) {
 	}
 	defer conn.Close(ctx)
 	_, err = conn.Exec(ctx, `
-		INSERT INTO tenants (tenant_id, code, name) VALUES (1, 'alpha', 'Alpha'), (2, 'beta', 'Beta');
-		INSERT INTO dimensions (tenant_id, code, name) SELECT tenant_id, d, d FROM tenants, unnest(ARRAY['BRANCH', 'PRODUCT']) d;
+		INSERT INTO tenants (tenant_id, code, name) VALUES (1, 'alpha', 'Alpha');
+		INSERT INTO dimensions (tenant_id, code, name) SELECT 1, d, d FROM unnest(ARRAY['BRANCH', 'PRODUCT']) d;
 		INSERT INTO dimension_values (tenant_id, dimension_id, code, name, is_group)
-		  SELECT tenant_id, dimension_id, v, v, v = 'COAST' FROM dimensions, unnest(ARRAY['MSA', 'NBO', 'COAST', 'LOANS']) v
+		  SELECT 1, dimension_id, v, v, v = 'COAST' FROM dimensions, unnest(ARRAY['MSA', 'NBO', 'COAST', 'LOANS']) v
 		  WHERE (v = 'LOANS') = (code = 'PRODUCT')`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := conn.Query(ctx, "SELECT t.code || ' ' || v.code, value_id FROM dimension_values v JOIN tenants t USING (tenant_id)")
+	rows, err := conn.Query(ctx, "SELECT code, value_id FROM dimension_values")
 	if err != nil {
 		t.Fatal(err)
 	}
 	values := map[string]int32{}
-	var name string
+	var code string
 	var id int32
-	if _, err := pgx.ForEachRow(rows, []any{&name, &id}, func() error { values[name] = id; return nil }); err != nil {
+	if _, err := pgx.ForEachRow(rows, []any{&code, &id}, func() error { values[code] = id; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return testdb.Open(t, urls, "12"), values
@@ -56,7 +55,7 @@ func dimensionSet(db *database.DB, tenant int32, values ...int32) (id int64, err
 
 func TestDimensionSets(t *testing.T) {
 	db, v := setup(t)
-	branch, product := v["alpha MSA"], v["alpha LOANS"]
+	branch, product := v["MSA"], v["LOANS"]
 	want, err := dimensionSet(db, 1, branch, product)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func TestDimensionSets(t *testing.T) {
 		}
 	}
 	ids := []int64{want}
-	for name, values := range map[string][]int32{"one value": {branch}, "another branch": {v["alpha NBO"], product}, "no values": {}} {
+	for name, values := range map[string][]int32{"one value": {branch}, "another branch": {v["NBO"], product}, "no values": {}} {
 		got, err := dimensionSet(db, 1, values...)
 		if err != nil || slices.Contains(ids, got) {
 			t.Errorf("%s: got %d, %v", name, got, err)
@@ -75,12 +74,16 @@ func TestDimensionSets(t *testing.T) {
 		ids = append(ids, got)
 	}
 	for name, values := range map[string][]int32{
-		"a group": {v["alpha COAST"]}, "unknown": {9999}, "of another client": {v["beta MSA"]},
-		"two branches": {branch, v["alpha NBO"]},
+		"a group": {v["COAST"]}, "unknown": {9999},
+		"two branches": {branch, v["NBO"]},
 	} {
 		if id, err := dimensionSet(db, 1, values...); err == nil {
 			t.Errorf("%s: got set %d", name, id)
 		}
+	}
+	// The second safeguard: in the wrong database, a tenant cannot use the values.
+	if id, err := dimensionSet(db, 2, branch); err == nil {
+		t.Errorf("another client's value: got set %d", id)
 	}
 	if err := db.InTenant(ctx, 1, func(tx pgx.Tx) error {
 		var values []int32
@@ -126,7 +129,7 @@ func TestDimensionSetsAtOnce(t *testing.T) {
 		ids := make([]int64, 12)
 		var group errgroup.Group
 		for i := range ids {
-			group.Go(func() (err error) { ids[i], err = dimensionSet(db, 1, v["alpha LOANS"], branch); return err })
+			group.Go(func() (err error) { ids[i], err = dimensionSet(db, 1, v["LOANS"], branch); return err })
 		}
 		if err := group.Wait(); err != nil {
 			t.Fatal(err)

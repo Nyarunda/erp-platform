@@ -42,7 +42,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Decision | Choice | Why | Status |
 | --- | --- | --- | --- |
 | Database | PostgreSQL | Row security and exact snapshots are built in | Recommended, prototyped |
-| Tenant isolation | Shared tables with row security; own database for clients who need it | One schema for cloud and client servers | Decided 30 December 2026 |
+| Tenant isolation | An own database for each client, found through a small directory. `tenant_id` and row security stay as a second safeguard | Owner's choice. One client can be backed up, restored or moved alone, and one client's fault stays with that client | Decided 30 December 2026, replacing shared tables |
 | Ledger | Entries are never edited; reversal is recorded on the new batch | Clean audit trail | Decided |
 | Period balances | Stored, in the same transaction as the ledger | Statements took under 0.1 seconds instead of up to 6 on 5 million lines | Recommended, prototyped |
 | Busy accounts | Each balance may be spread over up to four rows | Users posting to one bank account wait less | Recommended, prototyped |
@@ -89,9 +89,13 @@ The database holds the posting functions, row security and balances, so the fina
 - PostgreSQL silently rounds an amount with more than four decimals when it is stored. The posting function must refuse it, as the trial function does.
 - TypeScript stays on version 6 for now, because the Vue type checker does not work with version 7.0 and later yet.
 
+**Finding a client's database.** The directory database holds only organisation codes, tenant numbers and database names. Sign-in starts from the code; the session cookie carries the number. The server opens a client's database when its first user arrives, and checks that its role is safe, its tables are up to date and it holds that client. `erp create-tenant` creates the database, and `erp migrate` updates all of them one by one. See [own databases](features/own-databases/requirements.md).
+
+**What it costs.** Every table change runs once for each client, connections are shared between fewer users, and there are no queries across clients. Connections are limited to 80 in all. A busy system with many active clients will need a larger PostgreSQL limit or a connection pooler; measure this in the hosting feature. One server role reaches every client's database for now, so each client needs a separate database password before real clients go live. The hosting feature adds it.
+
 **Tenant setting.** Database connections are shared between requests. Set the tenant inside each transaction, for that transaction only, so that it can never carry over to the next request. A query without a tenant returns no rows. Test both.
 
-**Access.** Each API request runs in one transaction that sets the tenant, reads the session and permissions, checks them and does the work. Changes to access in one tenant wait for each other. Tenants are created only by a command with the owner role, so no web address can do it. Every activity record is also a line in the server log; hosting must send that log to another place.
+**Access.** Each API request runs in one transaction that sets the tenant, reads the session and permissions, checks them and does the work. Changes to access in one tenant wait for each other. Tenants and their databases are created only by a command with the owner role, so no web address can do it. Every activity record is also a line in the server log; hosting must send that log to another place.
 
 **What we now build ourselves.** Go has no ready-made administration screens, user accounts or permissions. Roadmap item 1 covers the application skeleton and item 2 covers sign-in, roles and permissions. Setup screens are built with each feature.
 
@@ -103,7 +107,7 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 | Risk | What we do |
 | --- | --- |
-| Reading another client's or branch's records | Row security in the database and a permission check on every request |
+| Reading another client's or branch's records | An own database for each client, row security in it, and a permission check on every request |
 | Forged or stolen sign-in | Multi-factor sign-in for finance and administrator roles; short sessions; signed single sign-on responses are verified |
 | Direct change to the ledger | The application role cannot write ledger tables; the audit log is copied outside the database |
 | Fast automated posting or data export | Limits on rate, amount and volume, with alerts |
@@ -116,7 +120,7 @@ Attack tools now automate a whole intrusion, and financial services are a target
 ## Testing
 
 - **Finance rules:** tested against a real PostgreSQL database, including two users posting at once.
-- **Every table:** a test shows that one tenant cannot see another's rows.
+- **Every table:** a test shows that one tenant cannot see another's rows, in its own database or in the wrong one.
 - **Modules:** each one agrees with its control account after random sequences of receipts, issues, invoices, reversals and runs.
 - **Statements:** balance sheet balances, cash flow agrees with cash, aged balances agree with the control account.
 - **Speed:** a year-to-date statement within 2 seconds at the 95th percentile, on 5 million ledger lines on the target server.

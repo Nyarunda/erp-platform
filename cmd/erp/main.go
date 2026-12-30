@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nyarunda/erp-platform/db"
 	"github.com/nyarunda/erp-platform/internal/access"
 	"github.com/nyarunda/erp-platform/internal/config"
 	"github.com/nyarunda/erp-platform/internal/database"
@@ -21,10 +20,11 @@ import (
 )
 
 const usage = `Usage:
-  erp migrate          update the database
+  erp migrate          update the directory and every client's database
   erp serve            start the server
   erp new-key          make a value for ERP_SECRET_KEY
-  erp create-tenant    add an organisation and print a link for its administrator
+  erp list-tenants     show each organisation and its database
+  erp create-tenant    add an organisation with its own database, and print a link for its administrator
   erp reset-sign-in    print a new link for a user, when no administrator can
 
 Add -h after a command to see its settings.`
@@ -54,6 +54,8 @@ func run(ctx context.Context, args []string) error {
 		return errors.New(usage)
 	}
 	switch command {
+	case "list-tenants":
+		return listTenants(ctx)
 	case "new-key":
 		return newKey()
 	case "migrate":
@@ -70,12 +72,7 @@ func migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	applied, err := database.Migrate(ctx, url, db.Migrations())
-	if err != nil {
-		return err
-	}
-	slog.Info("the database is up to date", "applied", applied)
-	return nil
+	return database.MigrateAll(ctx, url)
 }
 
 func serve(ctx context.Context) error {
@@ -87,7 +84,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	data, err := database.Open(ctx, url)
+	data, err := database.OpenClients(ctx, url)
 	if err != nil {
 		return err
 	}

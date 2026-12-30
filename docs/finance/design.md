@@ -343,7 +343,7 @@ Each has a recommendation that the design above already assumes. Decided on 30 D
 
 | Decision | Recommendation | Why |
 | --- | --- | --- |
-| Tenant isolation | Shared tables with row security; a separate database for clients who need one | Same schema for cloud and on-premises |
+| Tenant isolation | Decided 30 December 2026: a separate database for each client, with `tenant_id` and row security kept in every table | Same schema for cloud and on-premises |
 | Database | PostgreSQL | Row security and exact snapshots are built in; the prototype uses both |
 | Currency in the first release | All three amounts stored from day one; revaluation is in the first release | Adding amounts later means rewriting history |
 | Consolidation in the first release | Tables now, consolidation run second | Single-company statements come first |

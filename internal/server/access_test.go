@@ -18,8 +18,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/nyarunda/erp-platform/internal/access"
-	"github.com/nyarunda/erp-platform/internal/database"
 	"github.com/nyarunda/erp-platform/internal/testdb"
 )
 
@@ -62,24 +63,25 @@ func (b *browser) send(method, address string, in, out any) int {
 // start returns a server and the set-up link of a new organisation's administrator.
 func start(t *testing.T) (*browser, string) {
 	t.Helper()
-	urls := testdb.New(t)
-	users, err := access.New(testdb.Open(t, urls, "4"), make([]byte, 32))
+	b, link, _ := startSystem(t)
+	return b, link
+}
+
+func startSystem(t *testing.T) (*browser, string, testdb.URLs) {
+	t.Helper()
+	urls := testdb.NewSystem(t)
+	users, err := access.New(testdb.OpenSystem(t, urls), make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	b := &browser{t: t, server: New(fakeDatabase{working}, users, fstest.MapFS{}), urls: urls}
-	return b, b.organisation("alpha")
+	return b, b.organisation("alpha"), urls
 }
 
 // organisation creates one and returns the set-up link of its administrator.
 func (b *browser) organisation(code string) string {
 	b.t.Helper()
-	owner, err := database.OpenAsOwner(context.Background(), b.urls.Owner)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer owner.Close()
-	link, err := access.CreateTenant(context.Background(), owner, code, "Organisation "+code, "Admin", "admin@"+code+".example")
+	link, err := access.CreateTenant(context.Background(), b.urls.Owner, code, "Organisation "+code, "Admin", "admin@"+code+".example")
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -263,5 +265,25 @@ func TestAddressLimitCounts(t *testing.T) {
 	now = now.Add(wrongPeriod + time.Second)
 	if !l.start("a") {
 		t.Error("still stopped in the next period")
+	}
+}
+
+func TestClientBehindIsTold(t *testing.T) {
+	b, link, urls := startSystem(t)
+	conn, err := pgx.Connect(context.Background(), testdb.ClientOf(t, urls, "alpha").Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), "DELETE FROM goose_db_version WHERE version_id > 1"); err != nil {
+		t.Fatal(err)
+	}
+	var answer struct{ Error string }
+	in := access.SignInDetails{Organisation: "alpha", Email: "admin@alpha.example", Password: "x", Code: "1"}
+	if status := b.send("POST", "/api/sign-in", in, &answer); status != 503 || !strings.Contains(answer.Error, "being updated") {
+		t.Errorf("signing in: got %d %q", status, answer.Error)
+	}
+	if status := b.send("POST", "/api/set-up", map[string]string{"token": link}, &answer); status != 503 {
+		t.Errorf("opening the link: got %d %q", status, answer.Error)
 	}
 }

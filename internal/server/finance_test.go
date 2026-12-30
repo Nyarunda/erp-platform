@@ -338,6 +338,16 @@ func TestSetupOfAnotherOrganisation(t *testing.T) {
 	beta := &browser{t: t, server: alpha.server, urls: alpha.urls}
 	beta.setUp(alpha.organisation("beta"))
 
+	// Each client's numbers start at 1. Beta gets extra rows first, so that a number shows whose it is.
+	for i, code := range []string{"X1", "X2", "X3"} {
+		company := beta.company(code)
+		category := beta.category(finance.Category{Code: code, Name: "Extra", Kind: "asset"})
+		beta.account(company, finance.Account{Code: code, Name: "Extra", CategoryID: category, Type: "general", Active: true})
+		beta.save("POST", "/api/dimensions", finance.Dimension{Code: code, Name: "Extra"})
+		if i == 0 {
+			beta.value(code, finance.Value{Code: code, Name: "Extra"})
+		}
+	}
 	theirs := beta.company("ONE")
 	category := beta.category(finance.Category{Code: "ASSETS", Name: "Assets", Kind: "asset"})
 	account := beta.account(theirs, finance.Account{Code: "1", Name: "X", Group: true, CategoryID: category, Type: "general", Active: true})
@@ -372,7 +382,7 @@ func TestSetupOfAnotherOrganisation(t *testing.T) {
 	if got := alpha.dimension("BRANCH").Values; len(got) != 0 {
 		t.Errorf("sees the other client's values: %v", got)
 	}
-	if got := list[finance.Category](beta, "/api/categories"); len(got) != 1 || got[0].Name != "Assets" {
+	if got := list[finance.Category](beta, "/api/categories"); len(got) != 4 || got[0].Name != "Assets" {
 		t.Errorf("the other client's categories changed: %+v", got)
 	}
 }

@@ -11,9 +11,17 @@ import (
 	"github.com/pressly/goose/v3/lock"
 )
 
-// Migrate applies the missing migrations and returns how many it applied.
+// The directory counts its own versions in another table, so that a client's database can never
+// be taken for the directory, or the other way round.
+const directoryVersions = "directory_version"
+
+// Migrate applies the missing migrations to one client's database and returns how many it applied.
 // A database lock keeps two copies of the program from migrating at once.
 func Migrate(ctx context.Context, ownerURL string, files fs.FS) (int, error) {
+	return migrate(ctx, ownerURL, files, goose.DefaultTablename)
+}
+
+func migrate(ctx context.Context, ownerURL string, files fs.FS, versions string) (int, error) {
 	conn, err := sql.Open("pgx", ownerURL)
 	if err != nil {
 		return 0, fmt.Errorf("connect to the database: %w", err)
@@ -24,7 +32,7 @@ func Migrate(ctx context.Context, ownerURL string, files fs.FS) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("prepare the migration lock: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, files, goose.WithSessionLocker(locker))
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, files, goose.WithSessionLocker(locker), goose.WithTableName(versions))
 	if err != nil {
 		return 0, fmt.Errorf("read the migrations: %w", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nyarunda/erp-platform/internal/access"
+	"github.com/nyarunda/erp-platform/internal/database"
 )
 
 // The __Host- prefix makes browsers insist on Secure and on this exact host.
@@ -197,6 +198,11 @@ func sessionToken(r *http.Request) string {
 
 // writeFailure shows a refusal to the user. Any other error goes to the log only.
 func writeFailure(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, database.ErrBehind) {
+		slog.Error("a client is kept out until its database is updated", "path", r.URL.Path, "error", err)
+		writeError(w, http.StatusServiceUnavailable, "Your organisation's system is being updated. Please try again in a few minutes.")
+		return
+	}
 	refusal, ok := errors.AsType[*access.Refusal](err)
 	if !ok {
 		slog.Error("a request failed", "path", r.URL.Path, "error", err)

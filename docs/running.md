@@ -2,6 +2,8 @@
 
 These steps are for development on your own computer. Installing on real servers gets its own feature.
 
+Each organisation has its own database. A small **directory** database, `erp`, says which one belongs to whom.
+
 You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
 
 ## Start it
@@ -11,6 +13,8 @@ You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
    ```
    docker compose up -d --wait
    ```
+
+   If you tried a version from before own databases, first run `docker compose down -v`. It deletes the old trial data.
 
 2. Build the pages, then the program:
 
@@ -28,7 +32,7 @@ You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
    bin/erp new-key
    ```
 
-4. Set the two database addresses and the key. On Windows PowerShell, write `$env:NAME = "value"` instead of `export NAME=value`.
+4. Set the two addresses of the directory and the key. On Windows PowerShell, write `$env:NAME = "value"` instead of `export NAME=value`.
 
    ```
    export ERP_OWNER_DATABASE_URL=postgres://erp_owner:local-only@127.0.0.1:5432/erp
@@ -36,7 +40,7 @@ You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
    export ERP_SECRET_KEY=<the key from step 3>
    ```
 
-5. Update the database and start the server:
+5. Update the databases, add an organisation and start the server:
 
    ```
    bin/erp migrate
@@ -48,6 +52,8 @@ You need Go 1.27.5 or newer, Node.js 22.12 or newer, and Docker.
 
 http://localhost:8080/status shows whether the server and the database are working.
 
+`bin/erp list-tenants` shows every organisation and its database. To back one up, see [backup.md](backup.md). After each new version, run `bin/erp migrate` before starting the server. It updates the database of every organisation.
+
 If the only administrator cannot sign in, make a new link with `bin/erp reset-sign-in -code demo -email you@example.com`.
 
 While changing pages, keep the server running and use `npm run dev` in `web`. It shows each change at once.
@@ -56,8 +62,8 @@ While changing pages, keep the server running and use `npm run dev` in `web`. It
 
 | Name | Meaning |
 | --- | --- |
-| `ERP_DATABASE_URL` | Database address for the server. Its role must be limited by row security, or the server refuses to start |
-| `ERP_OWNER_DATABASE_URL` | Database address for `erp migrate` only. Do not give it to the server |
+| `ERP_DATABASE_URL` | Address of the directory, for the server. Organisations' databases are on the same PostgreSQL server and use the same role. It must be limited by row security, or the server refuses to start |
+| `ERP_OWNER_DATABASE_URL` | Address of the directory with the owner role, for commands only. This role creates databases. Do not give it to the server |
 | `ERP_SECRET_KEY` | Encrypts the authenticator secrets. Back it up apart from the database. If it is lost, every user needs a new set-up link |
 | `ERP_PUBLIC_ADDRESS` | Where users open the pages, for the links that commands print. Default `http://localhost:8080` |
 | `ERP_ADDRESS` | Where the server listens. Default `127.0.0.1:8080`, which only your own computer can reach |
@@ -75,4 +81,4 @@ npm run check
 npm test
 ```
 
-Each database test creates its own empty database and removes it afterwards.
+Each database test creates its own databases and removes them afterwards.

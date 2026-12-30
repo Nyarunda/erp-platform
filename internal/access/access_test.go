@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/nyarunda/erp-platform/internal/access/accessdb"
 	"github.com/nyarunda/erp-platform/internal/database"
 	"github.com/nyarunda/erp-platform/internal/testdb"
 )
@@ -26,8 +26,9 @@ var ctx = context.Background()
 type world struct {
 	t     *testing.T
 	s     *Service
-	owner *database.DB
-	admin *pgx.Conn
+	urls  testdb.URLs // the directory
+	owner *database.Clients
+	admin *pgx.Conn // the first organisation's database
 	clock time.Time
 }
 
@@ -41,24 +42,45 @@ type person struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	urls := testdb.New(t)
+	t.Parallel() // each world has its own databases
+	urls := testdb.NewSystem(t)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	w := &world{t: t, clock: time.Now()}
+	w := &world{t: t, urls: urls, clock: time.Now()}
 	var err error
-	if w.s, err = New(testdb.Open(t, urls, "8"), key); err != nil {
+	if w.s, err = New(testdb.OpenSystem(t, urls), key); err != nil {
 		t.Fatal(err)
 	}
 	w.s.now = func() time.Time { return w.clock }
-	if w.owner, err = database.OpenAsOwner(ctx, urls.Owner); err != nil {
+	if w.owner, err = database.OpenClientsAsOwner(ctx, urls.Owner); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.owner.Close)
-	if w.admin, err = pgx.Connect(ctx, urls.Admin); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = w.admin.Close(ctx) })
 	return w
+}
+
+// create makes an organisation with its database and returns the administrator's link.
+func (w *world) create(code string) string {
+	w.t.Helper()
+	link, err := CreateTenant(ctx, w.urls.Owner, code, "Organisation "+code, "First Admin", "admin@"+code+".example")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if w.admin == nil {
+		w.admin = w.adminOf(code)
+	}
+	return link
+}
+
+// adminOf connects to an organisation's database as a superuser, who sees every row.
+func (w *world) adminOf(code string) *pgx.Conn {
+	w.t.Helper()
+	conn, err := pgx.Connect(ctx, testdb.ClientOf(w.t, w.urls, code).Admin)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = conn.Close(ctx) })
+	return conn
 }
 
 func (w *world) exec(sql string, args ...any) {
@@ -71,11 +93,7 @@ func (w *world) exec(sql string, args ...any) {
 // organisation creates a tenant and returns its signed-in administrator.
 func (w *world) organisation(code string) *person {
 	w.t.Helper()
-	link, err := CreateTenant(ctx, w.owner, code, "Organisation "+code, "First Admin", "admin@"+code+".example")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return w.setUp(link)
+	return w.setUp(w.create(code))
 }
 
 func (w *world) setUp(link string) *person {
@@ -174,13 +192,20 @@ func (p *person) colleague(name string, roles ...Assignment) *person {
 // into the database. The finance module, which manages them, is tested with the server.
 func (p *person) branches() map[string]int32 {
 	p.w.t.Helper()
-	p.w.exec(`WITH dimension AS (INSERT INTO dimensions (tenant_id, code, name)
-			SELECT tenant_id, 'BRANCH', 'Branch' FROM tenants WHERE code = $1 RETURNING *)
+	admin := p.w.adminOf(p.organisation)
+	exec := func(sql string) {
+		p.w.t.Helper()
+		if _, err := admin.Exec(ctx, sql); err != nil {
+			p.w.t.Fatal(err)
+		}
+	}
+	exec(`WITH dimension AS (INSERT INTO dimensions (tenant_id, code, name)
+			SELECT tenant_id, 'BRANCH', 'Branch' FROM tenants RETURNING *)
 		INSERT INTO dimension_values (tenant_id, dimension_id, code, name, is_group)
-			SELECT tenant_id, dimension_id, v, v, v = 'COAST' FROM dimension, unnest(ARRAY['COAST', 'MSA', 'MLD', 'NBO']) v`, p.organisation)
-	p.w.exec(`UPDATE dimension_values v SET parent_id = r.value_id FROM dimension_values r
+			SELECT tenant_id, dimension_id, v, v, v = 'COAST' FROM dimension, unnest(ARRAY['COAST', 'MSA', 'MLD', 'NBO']) v`)
+	exec(`UPDATE dimension_values v SET parent_id = r.value_id FROM dimension_values r
 		WHERE r.dimension_id = v.dimension_id AND r.code = 'COAST' AND v.code IN ('MSA', 'MLD')`)
-	rows, err := p.w.admin.Query(ctx, "SELECT v.code, value_id FROM dimension_values v JOIN tenants t USING (tenant_id) WHERE t.code = $1", p.organisation)
+	rows, err := admin.Query(ctx, "SELECT code, value_id FROM dimension_values")
 	if err != nil {
 		p.w.t.Fatal(err)
 	}
@@ -191,6 +216,27 @@ func (p *person) branches() map[string]int32 {
 		p.w.t.Fatal(err)
 	}
 	return ids
+}
+
+// fillFinance puts a row in every finance table.
+func (p *person) fillFinance(value int32) {
+	p.w.t.Helper()
+	_, err := p.w.adminOf(p.organisation).Exec(ctx, `
+		INSERT INTO account_categories (tenant_id, code, name, kind) SELECT tenant_id, 'CASH', 'Cash', 'asset' FROM tenants;
+		INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
+		  SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id);
+		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id)`)
+	if err != nil {
+		p.w.t.Fatal(err)
+	}
+	tenantID, _, _ := readToken(p.token)
+	err = p.w.s.db.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{value})
+		return err
+	})
+	if err != nil {
+		p.w.t.Fatal(err)
+	}
 }
 
 func wantRefusal(t *testing.T, err error, reason Reason, text string) {
@@ -326,10 +372,7 @@ func TestSessionsEnd(t *testing.T) {
 
 func TestSetupLink(t *testing.T) {
 	w := newWorld(t)
-	link, err := CreateTenant(ctx, w.owner, "alpha", "Alpha", "First Admin", "admin@alpha.example")
-	if err != nil {
-		t.Fatal(err)
-	}
+	link := w.create("alpha")
 	first, err := w.s.StartSetup(ctx, link)
 	if err != nil {
 		t.Fatal(err)
@@ -731,92 +774,84 @@ func TestTenantsAreSeparate(t *testing.T) {
 	w := newWorld(t)
 	alpha, beta := w.organisation("alpha"), w.organisation("beta")
 	ids, values := map[*person][3]int32{}, map[*person]int32{}
-	for _, p := range []*person{alpha, beta} {
+	for i, p := range []*person{alpha, beta} {
+		if i == 1 { // the second gets other numbers, so that a number shows whose it is
+			for _, code := range []string{"A", "B", "C"} {
+				p.company(code)
+				p.role("Extra " + code)
+				p.colleague("extra" + strings.ToLower(code))
+			}
+			_, err := w.adminOf("beta").Exec(ctx, `WITH d AS (INSERT INTO dimensions (tenant_id, code, name)
+				SELECT tenant_id, 'EXTRA', 'Extra' FROM tenants RETURNING *)
+				INSERT INTO dimension_values (tenant_id, dimension_id, code, name, is_group)
+				SELECT tenant_id, dimension_id, 'E' || n, 'Extra', false FROM d, generate_series(1, 5) n`)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		company := p.company("ONE")
 		role := p.role("Reader", SeeActivity)
 		jane := p.colleague("jane", Assignment{role, nil, nil})
 		ids[p] = [3]int32{company, role, jane.id()}
 		values[p] = p.branches()["NBO"]
+		p.fillFinance(values[p])
 	}
-	w.exec(`INSERT INTO account_categories (tenant_id, code, name, kind) SELECT tenant_id, 'CASH', 'Cash', 'asset' FROM tenants`)
-	w.exec(`INSERT INTO accounts (tenant_id, company_id, code, name, is_group, category_id, kind, account_type)
-		SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id)`)
-	w.exec("INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id)")
-	var alphaID, betaID int32
-	err := w.admin.QueryRow(ctx, `SELECT (SELECT tenant_id FROM tenants WHERE code = 'alpha'),
-		(SELECT tenant_id FROM tenants WHERE code = 'beta')`).Scan(&alphaID, &betaID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for p, id := range map[*person]int32{alpha: alphaID, beta: betaID} {
-		err := w.s.db.InTenant(ctx, id, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", []int32{values[p]})
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows, _ := w.admin.Query(ctx, `SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace
-		AND relkind IN ('r', 'p') AND relname <> 'goose_db_version'`)
-	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(tables) < 15 {
-		t.Fatalf("tables %v, error %v", tables, err)
+	alphaID, _, _ := readToken(alpha.token)
+	betaID, _, _ := readToken(beta.token)
+	if alphaID == betaID {
+		t.Fatal("two clients have the same number")
 	}
 
-	// The database: every table, reading and writing.
-	for _, table := range tables {
-		err := w.s.db.InTenant(ctx, alphaID, func(tx pgx.Tx) error {
+	// Each database holds rows of its own client only, even for someone who sees everything.
+	for code, id := range map[string]int32{"alpha": alphaID, "beta": betaID} {
+		admin := w.adminOf(code)
+		rows, _ := admin.Query(ctx, `SELECT relname::text FROM pg_class WHERE relnamespace = 'public'::regnamespace
+			AND relkind IN ('r', 'p') AND relname <> 'goose_db_version'`)
+		tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil || len(tables) < 15 {
+			t.Fatalf("tables %v, error %v", tables, err)
+		}
+		for _, table := range tables {
 			var own, others int
-			err := tx.QueryRow(ctx, "SELECT count(*) FILTER (WHERE tenant_id = $1), count(*) FILTER (WHERE tenant_id <> $1) FROM "+table, alphaID).Scan(&own, &others)
-			if own == 0 || others != 0 {
-				t.Errorf("%s: sees %d own rows and %d of another client", table, own, others)
+			err := admin.QueryRow(ctx, "SELECT count(*) FILTER (WHERE tenant_id = $1), count(*) FILTER (WHERE tenant_id <> $1) FROM "+table, id).Scan(&own, &others)
+			if err != nil || own == 0 || others != 0 {
+				t.Errorf("%s, %s: %d own rows, %d of another client, error %v", code, table, own, others, err)
 			}
-			return err
-		})
-		if err != nil {
-			t.Errorf("%s: %v", table, err)
+			// The second safeguard: in the wrong database, a tenant finds nothing.
+			wrong := testdb.Open(t, testdb.ClientOf(t, w.urls, code), "1")
+			err = wrong.InTenant(ctx, alphaID+betaID-id, func(tx pgx.Tx) error {
+				var seen int
+				err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&seen)
+				if seen != 0 {
+					t.Errorf("%s: another tenant sees %d rows of %s", table, seen, code)
+				}
+				return err
+			})
+			if err != nil {
+				t.Errorf("%s: %v", table, err)
+			}
+			wrong.Close()
 		}
 	}
-	for _, sql := range []string{
-		"UPDATE users SET name = 'x' WHERE tenant_id = $1", "UPDATE companies SET name = 'x' WHERE tenant_id = $1",
-		"DELETE FROM sessions WHERE tenant_id = $1", "DELETE FROM role_assignments WHERE tenant_id = $1",
-		"UPDATE account_categories SET name = 'x' WHERE tenant_id = $1", "UPDATE accounts SET name = 'x' WHERE tenant_id = $1",
-		"UPDATE dimensions SET name = 'x' WHERE tenant_id = $1", "UPDATE dimension_values SET name = 'x' WHERE tenant_id = $1",
-		"DELETE FROM dimension_companies WHERE tenant_id = $1",
-	} {
-		err := w.s.db.InTenant(ctx, alphaID, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, sql, betaID)
-			if tag.RowsAffected() != 0 {
-				t.Errorf("%s: changed %d rows of another client", sql, tag.RowsAffected())
-			}
-			return err
-		})
-		if err != nil {
-			t.Error(err)
-		}
-	}
-	err = w.s.db.InTenant(ctx, alphaID, func(tx pgx.Tx) error {
+	err := w.s.db.InTenant(ctx, alphaID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "INSERT INTO companies (tenant_id, code, name, currency) VALUES ($1, 'X', 'X', 'KES')", betaID)
 		return err
 	})
 	if err == nil || !strings.Contains(err.Error(), "row-level security") {
-		t.Errorf("adding a row to another client: got %v", err)
+		t.Errorf("adding a row for another client: got %v", err)
 	}
 
 	// The program: numbers that belong to the other client do not exist here.
 	company, role, user := ids[beta][0], ids[beta][1], ids[beta][2]
-	for name, work := range map[string]func(*Session) error{
-		"company": func(s *Session) error {
+	for _, work := range []func(*Session) error{
+		func(s *Session) error {
 			return s.ChangeCompany(company, Company{Code: "X", Name: "X", Currency: "KES"})
 		},
-		"role":  func(s *Session) error { return s.ChangeRole(role, Role{Name: "X"}) },
-		"user":  func(s *Session) error { return s.ChangeUser(user, User{Name: "X"}) },
-		"reset": func(s *Session) error { _, err := s.ResetSignIn(user); return err },
+		func(s *Session) error { return s.ChangeRole(role, Role{Name: "X"}) },
+		func(s *Session) error { return s.ChangeUser(user, User{Name: "X"}) },
+		func(s *Session) error { _, err := s.ResetSignIn(user); return err },
 	} {
-		err := alpha.do(Need{ChangesSetup: true}, work)
-		wantRefusal(t, err, NotFound, "does not exist")
-		_ = name
+		wantRefusal(t, alpha.do(Need{ChangesSetup: true}, work), NotFound, "does not exist")
 	}
 	value := values[beta]
 	for _, given := range []Assignment{{role, nil, nil}, {ids[alpha][1], &company, nil}, {ids[alpha][1], nil, &value}} {
@@ -827,29 +862,41 @@ func TestTenantsAreSeparate(t *testing.T) {
 		wantRefusal(t, err, Invalid, "does not exist")
 	}
 
-	// A session or link with the other client's number in front finds nothing.
+	// A session or link with another client's number in front finds nothing.
 	_, secret, _ := strings.Cut(alpha.token, ".")
-	forged := &person{w: w, token: strings.Replace(beta.token, beta.token[strings.Index(beta.token, "."):], "."+secret, 1)}
-	if err := forged.do(Need{}, func(*Session) error { return nil }); !errors.Is(err, errSignedOut) {
-		t.Errorf("a session moved to another client: got %v", err)
+	link := ""
+	jane := ids[alpha][2]
+	alpha.must(func(s *Session) (err error) { link, err = s.ResetSignIn(jane); return err })
+	_, linkSecret, _ := strings.Cut(link, ".")
+	for _, number := range []int32{betaID, 999} {
+		forged := &person{w: w, token: fmt.Sprintf("%d.%s", number, secret)}
+		if err := forged.do(Need{}, func(*Session) error { return nil }); !errors.Is(err, errSignedOut) {
+			t.Errorf("a session moved to client %d: got %v", number, err)
+		}
+		if err := w.s.SignOut(ctx, forged.token); err != nil {
+			t.Errorf("signing out of client %d: %v", number, err)
+		}
+		if _, err := w.s.StartSetup(ctx, fmt.Sprintf("%d.%s", number, linkSecret)); !errors.Is(err, errSetupLink) {
+			t.Errorf("a link moved to client %d: got %v", number, err)
+		}
 	}
+	alpha.id() // the real session still works
 }
 
-func TestServerRoleCannotCreateTenants(t *testing.T) {
+func TestCreateTenant(t *testing.T) {
 	w := newWorld(t)
-	if _, err := CreateTenant(ctx, w.s.db, "alpha", "Alpha", "Admin", "admin@alpha.example"); err == nil {
+	if _, err := CreateTenant(ctx, w.urls.App, "alpha", "Alpha", "Admin", "admin@alpha.example"); err == nil {
 		t.Error("the server's role created an organisation")
 	}
 	w.organisation("alpha")
-	if _, err := CreateTenant(ctx, w.owner, "alpha", "Alpha", "Admin", "admin@alpha.example"); err == nil || !strings.Contains(err.Error(), "Another organisation") {
+	if _, err := CreateTenant(ctx, w.urls.Owner, "alpha", "Alpha", "Admin", "admin@alpha.example"); !errors.Is(err, database.ErrCodeTaken) {
 		t.Errorf("the same code twice: got %v", err)
 	}
-	// Only the named tenant can be found, and nothing without a name.
-	err := w.s.db.InTenant(ctx, 999, func(tx pgx.Tx) error {
-		_, err := accessdb.New(tx).GetTenant(ctx)
-		return err
-	})
-	if !errors.Is(err, pgx.ErrNoRows) {
-		t.Errorf("got %v", err)
+	var tenants int
+	if err := w.admin.QueryRow(ctx, "SELECT count(*) FROM tenants").Scan(&tenants); err != nil || tenants != 1 {
+		t.Errorf("%d tenants, error %v", tenants, err)
+	}
+	if _, err := w.admin.Exec(ctx, "INSERT INTO tenants (tenant_id, code, name) VALUES (99, 'second', 'Second')"); err == nil {
+		t.Error("one database accepted two organisations")
 	}
 }

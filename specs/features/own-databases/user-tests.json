@@ -1,0 +1,5 @@
+{"feature": "own-databases", "title": "Own databases", "scripts": [
+  {"id": "1", "title": "See that each organisation has its own database", "who": "Our own staff", "where": "The server", "prepare": "Follow the steps in docs/running.md",
+   "steps": ["Create a second organisation with erp create-tenant", "Run erp list-tenants", "Open both links, set up both administrators and add a company in each"], "expected": "The list shows two organisations with different databases. Each administrator sees only their own company", "covers": ["acceptance 1"]},
+  {"id": "2", "title": "Back up and restore one organisation", "who": "Our own staff", "where": "The server", "prepare": "Script 1 is done and the server is running",
+   "steps": ["Back up the first organisation with the steps in docs/backup.md", "Add another company in each organisation", "Restore the backup with the steps in docs/backup.md", "Reload the page in both organisations"], "expected": "The company added last is gone in the first organisation and still there in the second", "covers": ["acceptance 10"]}]}
