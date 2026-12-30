@@ -247,6 +247,9 @@ func TestReportExample(t *testing.T) {
 	compare := s.statement(s.browser, s.reports["balance"], "to=2026-02-28&compare=previous")
 	s.equal("change since January", table(compare, 2), text("[Total]", "Assets: ", "Cash: 700", "Loans: 0", "Total assets: 700", "Liabilities: ", "Deposits: 0", "Total liabilities: 0",
 		"Equity: ", "Capital: 0", "Result of this year, not closed: 700", "Total equity: 700", "Total liabilities and equity: 700"))
+	if len(compare.Compares) != 3 || len(standard.Compares) != 2 {
+		t.Errorf("got %v and %v", compare.Compares, standard.Compares)
+	}
 	if alone := s.statement(s.browser, s.reports["income"], toDecember+"&compare=none"); len(alone.Columns) != 1 || alone.Columns[0].Label != "Jan to Dec 2026" {
 		t.Errorf("got %+v", alone.Columns)
 	}

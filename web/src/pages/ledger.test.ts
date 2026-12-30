@@ -29,7 +29,7 @@ const line: LedgerLine = {
   batchId: 9, line: 2, date: '2026-02-05', document: 'JV-00001', journal: true, reference: 'R1', description: 'Rent', note: 'Shop', account: '1010 Bank', sub: '',
   values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }], debit: '0', credit: '30', balance: { debit: '0', credit: '130' }, currency: 'KES', currencyAmount: '-30',
 }
-const ledger: Ledger = { sub: null, opening: row.opening, movement: row.movement, closing: row.closing, lines: [line], next: '', complete: true }
+const ledger: Ledger = { sub: null, figure: '', opening: row.opening, movement: row.movement, closing: row.closing, lines: [line], next: '', complete: true }
 
 /** Answers one of the reports, whatever is asked for. */
 const report = (query: string, body: unknown) => (answers[`GET companies/5/${query}`] = { body })

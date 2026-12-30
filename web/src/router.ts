@@ -1,4 +1,4 @@
-import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Landmark, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, Store, Truck, UserRoundCheck, Users } from '@lucide/vue'
+import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, FileSpreadsheet, History, House, Landmark, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, Store, Truck, UserRoundCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
@@ -21,6 +21,9 @@ import PeriodsPage from './pages/PeriodsPage.vue'
 import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
+import StatementEditorPage from './pages/StatementEditorPage.vue'
+import StatementSetupPage from './pages/StatementSetupPage.vue'
+import StatementsPage from './pages/StatementsPage.vue'
 import StatusPage from './pages/StatusPage.vue'
 import SubAccountsPage from './pages/SubAccountsPage.vue'
 import SubstitutesPage from './pages/SubstitutesPage.vue'
@@ -59,6 +62,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/journals', component: JournalsPage, meta: { menu: 'Journals', group: 'Finance', icon: NotebookPen, permission: 'journals.view' } },
   { path: '/journals/new', component: NewJournalPage, meta: { permission: 'journals.post' } },
   { path: '/journals/:id(\\d+)', component: JournalPage, meta: { permission: 'journals.view' } },
+  { path: '/statements', component: StatementsPage, meta: { menu: 'Statements', group: 'Finance', icon: FileSpreadsheet, permission: 'reports.view' } },
+  { path: '/statement-setup', component: StatementSetupPage, meta: { permission: 'reports.manage' } },
+  { path: '/statement-setup/:id(\\d+)', component: StatementEditorPage, meta: { permission: 'reports.manage' } },
   { path: '/trial-balance', component: TrialBalancePage, meta: { menu: 'Trial balance', group: 'Finance', icon: Scale, permission: 'ledger.view' } },
   { path: '/ledger', component: LedgerPage, meta: { menu: 'Ledger', group: 'Finance', icon: BookOpen, permission: 'ledger.view' } },
   { path: '/customers', component: SubAccountsPage, props: { type: 'customer' }, meta: { menu: 'Customers', group: 'Finance', icon: Store, permission: 'accounts.view' } },

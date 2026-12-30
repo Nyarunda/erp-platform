@@ -332,6 +332,8 @@ export interface LedgerLine {
 export interface Ledger extends Amounts {
   /** When it is the ledger of one customer, supplier or other account with a type. */
   sub: { typeName: string; name: string; accountId: number } | null
+  /** The name of the figure, when it is the lines behind one of a statement. */
+  figure: string
   lines: LedgerLine[]
   /** To ask for the lines after these. Empty when there are no more. */
   next: string
@@ -479,4 +481,117 @@ export interface Notification {
   /** A page of this system. */
   link: string
   read: boolean
+}
+
+/** The definition of a statement, for all companies. */
+export interface Report {
+  id: number
+  name: string
+  /** balance, income, cash or equity. */
+  statement: string
+  /** It can be copied, but not changed. */
+  standard: boolean
+  /** Newest first. The status is draft, active or retired. */
+  versions: { version: number; status: string; savedAt: string; savedBy: string }[]
+}
+
+export interface ReportRow {
+  code: string
+  label: string
+  /** heading, accounts or formula. */
+  type: string
+  categories: number[]
+  kinds: string[]
+  cashFlow: string[]
+  measure: string
+  reverse: boolean
+  split: boolean
+  memo: boolean
+  formula: string
+  percent: boolean
+  hidden: boolean
+  hideNil: boolean
+  style: string
+}
+
+export interface ReportColumn {
+  code: string
+  label: string
+  /** Empty for a calculated column. */
+  period: string
+  formula: string
+  percent: boolean
+}
+
+export interface ReportLayout {
+  rows: ReportRow[]
+  columns: ReportColumn[]
+  proof: { left: string; right: string }
+}
+
+export interface ReportProblem {
+  text: string
+  accounts: string[]
+}
+
+/** One version of a definition. */
+export interface Definition {
+  id: number
+  name: string
+  statement: string
+  standard: boolean
+  version: number
+  status: string
+  revision: number
+  layout: ReportLayout
+  problems: ReportProblem[]
+}
+
+export interface StatementColumn {
+  code: string
+  label: string
+  calculated: boolean
+  percent: boolean
+  /** The company has no periods for it. */
+  blank: boolean
+  from: string
+  to: string
+  yearStarts: string
+}
+
+/** The total, one value of the split, or what has no value. */
+export interface StatementPart {
+  name: string
+  valueIds: number[]
+  without: number | null
+}
+
+export interface StatementLine {
+  row: string
+  label: string
+  depth: number
+  /** heading, empty, subtotal or total. */
+  style: string
+  /** Which amount of the accounts it shows. Empty when it has no lines of its own. */
+  measure: string
+  category: number | null
+  own: boolean
+  percent: boolean
+  /** For each part and column. A blank is null. */
+  cells: (string | null)[][]
+}
+
+export interface Statement {
+  definition: { id: number; name: string; statement: string; version: number; status: string }
+  /** With any of these there are no lines, except for a draft. */
+  problems: ReportProblem[]
+  columns: StatementColumn[]
+  /** The first is the total. */
+  parts: StatementPart[]
+  lines: StatementLine[]
+  differences: (string | null)[][]
+  closed: boolean
+  complete: boolean
+  /** What it can be compared with. */
+  compares: string[]
 }

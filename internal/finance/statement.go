@@ -43,6 +43,7 @@ type Statement struct {
 	Differences [][]*decimal.Decimal `json:"differences"`
 	Closed      bool                 `json:"closed"`   // whether the chosen period is closed
 	Complete    bool                 `json:"complete"` // false when the user's access is limited
+	Compares    []string             `json:"compares"` // what this statement can be compared with
 }
 
 // StatementOf names the version that a statement was made with.
@@ -101,6 +102,7 @@ func RunStatement(s *access.Session, companyID int32, in StatementQuery) (Statem
 	if !ok {
 		return Statement{}, access.Refuse(access.Invalid, "Choose a period.")
 	}
+	compares := comparesOf(d.Layout.Columns)
 	if d.Layout.Columns, err = compared(d.Layout.Columns, in.Compare); err != nil {
 		return Statement{}, err
 	}
@@ -114,7 +116,7 @@ func RunStatement(s *access.Session, companyID int32, in StatementQuery) (Statem
 	}
 	out := Statement{Definition: StatementOf{d.ID, d.Name, d.Statement, d.Version, d.Status}, Problems: c.check(d.Statement, d.Layout),
 		Columns: columnsAt(years, d.Statement, d.Layout.Columns, in.To), Parts: []StatementPart{}, Lines: []StatementLine{},
-		Differences: [][]*decimal.Decimal{}, Closed: period.Status == "closed"}
+		Differences: [][]*decimal.Decimal{}, Closed: period.Status == "closed", Compares: compares}
 	reach, everything := s.Reach(access.SeeReports, companyID)
 	out.Complete = everything
 	if len(out.Problems) > 0 && d.Status != "draft" {
@@ -379,21 +381,39 @@ func startSmall(name string) string {
 	return string(unicode.ToLower(first)) + name[size:]
 }
 
+// comparisons has the period to compare with, for each choice and each period of the first column.
+var comparisons = map[string]map[string]string{
+	"previous":       {"period": "previous"},
+	"same_last_year": {"period": "period_last_year", "year_to_date": "last_year_to_date"},
+	"last_year":      {"period": "last_year", "year_to_date": "last_year"},
+}
+
+func firstPeriod(columns []ReportColumn) ReportColumn {
+	return columns[slices.IndexFunc(columns, func(c ReportColumn) bool { return c.Period != "" })]
+}
+
+// comparesOf lists what a statement can be compared with.
+func comparesOf(columns []ReportColumn) []string {
+	list := []string{}
+	for _, with := range []string{"previous", "same_last_year", "last_year"} {
+		if comparisons[with][firstPeriod(columns).Period] != "" {
+			list = append(list, with)
+		}
+	}
+	return list
+}
+
 // compared replaces the columns of a definition by its first one and another period.
 func compared(columns []ReportColumn, with string) ([]ReportColumn, error) {
 	if with == "" {
 		return columns, nil
 	}
-	first := columns[slices.IndexFunc(columns, func(c ReportColumn) bool { return c.Period != "" })]
+	first := firstPeriod(columns)
 	first.Code, first.Label = "NOW", ""
-	other := map[string]map[string]string{
-		"previous":       {"period": "previous"},
-		"same_last_year": {"period": "period_last_year", "year_to_date": "last_year_to_date"},
-		"last_year":      {"period": "last_year", "year_to_date": "last_year"},
-	}[with][first.Period]
 	if with == "none" {
 		return []ReportColumn{first}, nil
 	}
+	other := comparisons[with][first.Period]
 	if other == "" {
 		return nil, access.Refuse(access.Invalid, "This statement cannot be compared in that way.")
 	}
