@@ -4,4 +4,5 @@ Newest first. One entry for each merged change: what changed for users, then wha
 
 ## 30 December 2026
 
+- The application stack is now Go, Vue and Tailwind CSS, replacing the proposed Python, Django and React. Nothing to deploy.
 - First project documents: brief, technical design, roadmap, working rules and the finance design. Nothing to deploy.

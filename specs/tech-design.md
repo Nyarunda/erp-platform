@@ -43,15 +43,31 @@ Apps call the core through its interfaces and never write to its tables.
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Recommended |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
-| Application stack | Python with Django, React with TypeScript | The prototype engine is Python; Django brings admin, access and migrations | **Proposal, to confirm** |
+| Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
+| Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
+| Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Proposal, tested in roadmap item 1 |
 
 ### Stored balances are an exception
 
 Our general rule is to compute balances and never store them twice. Period balances break it for speed, under three conditions: only the posting service writes them, they can be rebuilt from the ledger, and a nightly check reports any difference.
 
-### Django and the ledger
+### Go, Vue and the ledger
 
-Finance tables use keys made of several columns, row security and database functions. Write them as SQL migrations and call the functions from Django. Test this in roadmap item 1 before confirming the stack.
+The database holds the posting functions, row security and balances, so the finance design does not change with the stack. Finance tables and functions are written as SQL migrations, and Go calls the functions.
+
+| Need | Proposal |
+| --- | --- |
+| Database access | pgx, with sqlc to generate Go code from our SQL. No object mapper: keys have several columns and the SQL must stay visible |
+| Migrations | goose, with plain SQL files |
+| Money in Go | shopspring/decimal. Go has no built-in decimal type, and `float64` is never used for money |
+| Money in the browser | The API sends amounts as text, because JavaScript numbers lose precision. The server does every calculation that is saved or reported |
+| Screens | Vue 3 with TypeScript, Vite, Vue Router, Pinia and Tailwind CSS |
+
+**Tenant setting.** Database connections are shared between requests. Set the tenant inside each transaction, for that transaction only, so that it can never carry over to the next request. A query without a tenant returns no rows. Test both.
+
+**What we now build ourselves.** Go has no ready-made administration screens, user accounts or permissions. Roadmap item 1 covers the application skeleton and item 2 covers sign-in, roles and permissions. Setup screens are built with each feature.
+
+**Report engine.** The prototype engine is Python and was always throwaway. Item 7 writes it in Go, with the same test cases. The measured speeds come mainly from the database, but measure them again in Go.
 
 ## Security baseline
 

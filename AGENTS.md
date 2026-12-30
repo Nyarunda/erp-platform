@@ -4,7 +4,7 @@
 | --- | --- |
 | Project | Multi-industry ERP on a shared finance core |
 | State | Design. No application code yet |
-| Stack | PostgreSQL for data. The application stack is a proposal until roadmap item 1 is done: see [tech-design](specs/tech-design.md) |
+| Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries are proposals until roadmap item 1 is done: see [tech-design](specs/tech-design.md) |
 | Tests and commands | None yet. Roadmap item 1 adds them here |
 
 This file wins over surrounding code and general standards. If a rule is wrong, change it here first.
@@ -31,13 +31,14 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 3. Every batch balances, in total and for each value of the balancing dimension.
 4. Period balances are the one stored total allowed. They are written in the same transaction as the ledger, can be rebuilt from it, and are compared with it every night. Do not store any other balance.
 5. Every table has `tenant_id` in its key and row security switched on. Every key between tables includes it.
-6. Money is a decimal type, never floating point. Store transaction, account and company amounts.
+6. Money is a decimal type, never floating point: no `float64` in Go, and amounts travel to the browser as text. Store transaction, account and company amounts.
 7. Members, students, tenants, suppliers and policies are parties or contracts, never dimensions.
 8. Account choice, tax, statement layout and country rules are setup. Do not write them into code, and do not copy the posting service for a country or client.
 9. A year is closed and reopened only through its functions, with a logged reason.
 
 ## Security rules
 
+- Set the tenant inside each database transaction, for that transaction only. Connections are shared between requests.
 - The server checks permission on every request, including which companies and dimension values the user may see.
 - The application's database role can read ledger tables but cannot write to them.
 - Limit rates and amounts on posting, payment, export and login. Alert on unusual volumes or record-by-record lookups.
