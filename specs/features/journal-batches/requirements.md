@@ -38,10 +38,10 @@ Month end brings many similar journals. Typing each from nothing and posting the
 
 ## Out of scope
 
-- Approval of journals, substitutes, notifications and reminders: their own feature. The [plan](plan.md#where-approval-fits) says where it fits
+- Approval of journals, substitutes, notifications and reminders: built later as [approvals](../approvals/requirements.md)
 - Journals that repeat by themselves: items 14 and 18
-- Loading journals from a spreadsheet
-- Lines on customers, suppliers and members: parties come in item 9, and savings and loans with the SACCO app
+- Loading lines from a spreadsheet: built later with [journal files and checks](../journal-files-and-checks/requirements.md)
+- Lines on customers and suppliers: built later as [account types](../account-types/requirements.md)
 
 ## Answers from the owner, 30 December 2026
 
