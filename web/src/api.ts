@@ -148,6 +148,83 @@ export interface FiscalYear {
   periods: Period[]
 }
 
+/** What a user types in a journal. In a draft any part can be missing. Amounts are text, such as 1250.50. */
+export interface JournalText {
+  date: string
+  reference: string
+  description: string
+  lines: JournalLine[]
+}
+
+export interface JournalLine {
+  /** 0 when no account is chosen yet. */
+  accountId: number
+  note: string
+  debit: string
+  credit: string
+  /** Only for an account in another currency than the company's. */
+  currencyAmount: string
+  valueIds: number[]
+}
+
+export interface Draft extends JournalText {
+  id: number
+  version: number
+  savedAt: string
+  savedBy: string
+}
+
+export interface JournalRef {
+  id: number
+  number: string
+}
+
+export interface Journal extends JournalRef {
+  date: string
+  adjustment: boolean
+  reference: string
+  description: string
+  total: string
+  /** False when the user may not see every line. */
+  complete: boolean
+  postedAt: string
+  postedBy: string | null
+  reverses: JournalRef | null
+  reversedBy: JournalRef | null
+  /** Empty in a list. */
+  entries: Entry[]
+}
+
+export interface Entry {
+  line: number
+  accountId: number
+  account: string
+  note: string
+  debit: string
+  credit: string
+  currency: string
+  currencyAmount: string
+  /** Added by the system to balance a branch. */
+  automatic: boolean
+  values: { id: number; dimension: string; code: string; name: string }[]
+}
+
+export interface DimensionRule {
+  id: number
+  /** An account or a group. Empty means all accounts. */
+  accountId: number | null
+  dimensionId: number
+  /** required, default, blocked, within or optional */
+  rule: string
+  valueId: number | null
+}
+
+export interface PostingRules {
+  balancing: { dimensionId: number; clearingAccountId: number } | null
+  journalLimit: string | null
+  rules: DimensionRule[]
+}
+
 export interface Activity {
   id: number
   at: string

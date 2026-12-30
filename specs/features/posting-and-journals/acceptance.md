@@ -7,7 +7,7 @@
 | 3 | A posted request | It is sent again, also many times at once | There is one batch, and every answer names it. Other content with the same key is refused | `TestRepeatedRequestPostsOnce` |
 | 4 | A posted journal | It is reversed | The balances return to what they were, and the original is unchanged. A second reversal is refused, also at the same moment | `TestReverse`, `TestReverseOnce`, user script 2 |
 | 5 | An account or value switched off since | The journal is reversed | It works | `TestReverse` |
-| 6 | Rules on all accounts, a group and an account | A line is posted | The nearest rule counts, and a default is filled in | `TestDimensionRules`, user script 3 |
+| 6 | Rules on all accounts, a group and an account | A line is posted | The nearest rule counts, and a default is filled in | `TestDimensionRules`, `TestPostingRules`, user script 3 |
 | 7 | A balancing dimension | A posting crosses branches | Clearing lines are added and each branch balances | `TestBalancingDimension`, user script 3 |
 | 8 | The server's role or the owner role | It tries to write to the ledger directly | It is refused | `TestLedgerCannotBeChanged` |
 | 9 | A posting in progress | Someone closes the period | Closing waits, and then the next posting is refused | `TestClosingWaitsForPosting` |

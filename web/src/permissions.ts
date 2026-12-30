@@ -9,6 +9,10 @@ export const permissionLabels: Record<string, { name: string; hint: string }> = 
   'periods.view': { name: 'See fiscal years and periods', hint: 'Read which periods are open or closed. Can be limited to one company, or to one branch or other value' },
   'periods.manage': { name: 'Manage fiscal years and periods', hint: 'Add years, and open, adjust and close periods. Can be limited to one company' },
   'periods.reopen': { name: 'Reopen closed periods', hint: 'Reopen the latest closed period, with a reason. Can be limited to one company' },
+  'journals.view': { name: 'See journals', hint: 'Read posted journals. Can be limited to one company, or to one branch or other value' },
+  'journals.post': { name: 'Post journals', hint: 'Post and reverse journals, and keep drafts. Can be limited to one company, or to one branch or other value' },
+  'journals.adjust': { name: 'Post adjustments', hint: 'Also post in a period that is set to adjusting. Can be limited to one company, or to one branch or other value' },
+  'posting.manage': { name: 'Manage posting rules', hint: 'Set the dimension rules, the balancing dimension and the largest journal. Can be limited to one company' },
   'activity.view': { name: 'See activity', hint: 'Read who signed in and who changed access or setup' },
 }
 

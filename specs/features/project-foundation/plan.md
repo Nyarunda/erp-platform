@@ -9,7 +9,7 @@
 | `internal/database` | Connection pool, role check, tenant transaction, migration runner |
 | `internal/server` | Health address, page serving, security headers, plain error messages |
 | `internal/testdb` | Creates an empty, migrated database for each test and removes it afterwards |
-| `internal/ledgertrial` | Trial ledger table, its sqlc queries and the tests that prove the libraries |
+| `internal/ledgertrial` | Removed in item 5. Trial ledger table, its sqlc queries and the tests that prove the libraries |
 | `db` | SQL migrations and the script that creates the two database roles |
 | `web` | Vue 3 with TypeScript, Vite, Vue Router, Pinia and Tailwind CSS |
 | `.github/workflows` | Automatic checks |

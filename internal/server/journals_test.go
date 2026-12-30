@@ -200,7 +200,7 @@ func TestPostingRules(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	posted := s.read(s.browser, s.post(s.browser, s.journal(line(s.rent, "10", "", s.mombasa), line(s.bank, "", "10"))).ID)
-	if e := posted.Entries; len(e) != 4 || e[1].Values[0].Code != "NBO" || !e[2].Automatic || e[2].Account != "1900 Branch clearing" {
+	if e := posted.Entries; len(e) != 4 || e[1].Values[0].Code != "NBO" || !e[2].Automatic || posted.Total.String() != "10" || e[2].Account != "1900 Branch clearing" {
 		t.Errorf("got %+v", e)
 	}
 	s.refused("POST", s.path+"/journals", s.journal(line(s.rent, "1000.51", "", s.mombasa), line(s.bank, "", "1000.51")), 422, "larger than your company allows")

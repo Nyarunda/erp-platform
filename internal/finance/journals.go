@@ -77,7 +77,7 @@ type Journal struct {
 	Adjustment  bool            `json:"adjustment"`
 	Reference   string          `json:"reference"`
 	Description string          `json:"description"`
-	Total       decimal.Decimal `json:"total"` // of the lines that the user may see
+	Total       decimal.Decimal `json:"total"` // of the typed lines that the user may see
 	Complete    bool            `json:"complete"`
 	PostedAt    time.Time       `json:"postedAt"`
 	PostedBy    *string         `json:"postedBy"`

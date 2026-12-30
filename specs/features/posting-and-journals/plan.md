@@ -40,3 +40,4 @@
 
 - **`posted_xid` belongs to one database server.** After a restore on another server, old numbers can be higher than new ones. Item 20 uses this column for issued reports, and must deal with that first.
 - **A run that posts several batches in one transaction** can lock balances in another order than its neighbour. PostgreSQL then stops one of them, and the user is asked to try again.
+- **A combination of dimension values that nobody used before** is added by its first posting. Another posting with the same new combination waits for it. This happens once for each combination.

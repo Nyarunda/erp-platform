@@ -64,6 +64,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Limits by branch | A role is given for one dimension value and everything below it. A check for the whole company fails for a limited user | A feature that forgets about limits refuses, and does not show too much | Built in item 3 |
 | Accounts and categories | Accounts form a tree for each company; categories form one tree for the organisation. The category gives the kind | Reports keep working when a chart changes | Built in item 3 |
 | Periods | A period is not open yet, open, adjusting or closed. Only database functions change it, and they refuse a wrong order | A wrong date cannot post into a future month, and no program mistake can reopen a reported one | Built in item 4 |
+| Posting | Two database functions write the ledger, `post_batch` and `reverse_batch`. The server's role can only call them. A refusal names a rule, and the server makes the sentence | No program mistake can write a wrong entry, and every module gets the same checks | Built in item 5 |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
 | Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Tested in roadmap item 1 |
@@ -86,9 +87,9 @@ The database holds the posting functions, row security and balances, so the fina
 | Look | Named colours for light and dark in `style.css`, the Geist font and Lucide icons, all from our own server. See [app design](features/app-design/requirements.md) |
 | Web server | Go's standard library. No web framework is needed |
 
-**What the trial showed.** On PostgreSQL 16 and 18, Go kept tenants apart on shared connections, and 20-digit amounts stayed exact through pgx, sqlc, decimal and JSON. Two points for later items:
+**What the trial showed.** On PostgreSQL 16 and 18, Go kept tenants apart on shared connections, and 20-digit amounts stayed exact through pgx, sqlc, decimal and JSON. The trial is gone since item 5, and its tests run on the real ledger. Two points to know:
 
-- PostgreSQL silently rounds an amount with more than four decimals when it is stored. The posting function must refuse it, as the trial function does.
+- PostgreSQL silently rounds an amount with more than four decimals when it is stored. The posting function refuses it.
 - TypeScript stays on version 6 for now, because the Vue type checker does not work with version 7.0 and later yet.
 
 **Finding a client's database.** The directory database holds only organisation codes, tenant numbers and database names. Sign-in starts from the code; the session cookie carries the number. The server opens a client's database when its first user arrives, and checks that its role is safe, its tables are up to date and it holds that client. `erp create-tenant` creates the database, and `erp migrate` updates all of them one by one. See [own databases](features/own-databases/requirements.md).
@@ -111,7 +112,7 @@ Attack tools now automate a whole intrusion, and financial services are a target
 | --- | --- |
 | Reading another client's or branch's records | An own database for each client, row security in it, and a permission check on every request |
 | Forged or stolen sign-in | Multi-factor sign-in for finance and administrator roles; short sessions; signed single sign-on responses are verified |
-| Direct change to the ledger | The application role cannot write ledger tables; the audit log is copied outside the database |
+| Direct change to the ledger | The application role cannot write ledger tables, and nobody can change a posted row; the audit log is copied outside the database |
 | Fast automated posting or data export | Limits on rate, amount and volume, with alerts |
 | Injection through formulas, filters or uploads | A small formula language, parameterised queries, checked file types |
 | Secrets in code or builds | A secret store, and scanning in every build |

@@ -750,7 +750,7 @@ SELECT b.batch_id, b.source_id, to_char(b.posting_date, 'YYYY-MM-DD') AS day, b.
   new.batch_id AS reversed_by_id, new.source_id AS reversed_by_number, lines.total::numeric AS total, lines.every_line::boolean AS every_line
 FROM gl_batches b
 CROSS JOIN LATERAL (
-  SELECT sum(e.debit) FILTER (WHERE r.within_reach) AS total, bool_and(r.within_reach) AS every_line, bool_or(r.within_reach) AS any_line
+  SELECT coalesce(sum(e.debit) FILTER (WHERE r.within_reach AND NOT e.is_automatic), 0) AS total, bool_and(r.within_reach) AS every_line, bool_or(r.within_reach) AS any_line
   FROM gl_entries e CROSS JOIN LATERAL (SELECT $1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
     WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id AND s.value_id = ANY ($2::int[])) AS within_reach) r
   WHERE e.tenant_id = b.tenant_id AND e.company_id = b.company_id AND e.batch_id = b.batch_id
@@ -791,6 +791,7 @@ type ListJournalsRow struct {
 }
 
 // Shows a journal when at least one line is within the user's reach, and adds up only those lines.
+// Lines that were added automatically are left out of the total, so that it is what the user typed.
 func (q *Queries) ListJournals(ctx context.Context, arg ListJournalsParams) ([]ListJournalsRow, error) {
 	rows, err := q.db.Query(ctx, listJournals,
 		arg.Everything,
