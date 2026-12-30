@@ -63,14 +63,14 @@ func refuse(reason Reason, format string, values ...any) error {
 
 // Service answers sign-in and access requests.
 type Service struct {
-	db      *database.DB
+	db      *database.Clients
 	secrets cipher.AEAD
 	hashing chan struct{} // limits the memory that password checks can use at once
 	now     func() time.Time
 }
 
 // New needs the 32-byte key that encrypts authenticator secrets.
-func New(db *database.DB, key []byte) (*Service, error) {
+func New(db *database.Clients, key []byte) (*Service, error) {
 	if len(key) != 32 {
 		return nil, errors.New("the secret key must have 32 bytes")
 	}
@@ -101,9 +101,14 @@ func (s *scope) record(action, format string, values ...any) error {
 	return s.q.AddActivity(s.ctx, entry)
 }
 
+// tenantDB is one client's database, or all of them behind the directory.
+type tenantDB interface {
+	InTenant(ctx context.Context, tenantID int32, work func(pgx.Tx) error) error
+}
+
 // inTenant runs work in one transaction. Activity goes to the server log too, once it is saved,
 // so that a copy can be kept where the database's users cannot reach it.
-func inTenant(ctx context.Context, db *database.DB, tenantID int32, work func(*scope) error) error {
+func inTenant(ctx context.Context, db tenantDB, tenantID int32, work func(*scope) error) error {
 	s := &scope{ctx: ctx, tenantID: tenantID}
 	err := db.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
 		s.q = accessdb.New(tx)
@@ -185,7 +190,7 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 	if !ok {
 		return errSignedOut
 	}
-	return inTenant(ctx, s.db, tenantID, func(sc *scope) error {
+	err := inTenant(ctx, s.db, tenantID, func(sc *scope) error {
 		if need.ChangesAccess {
 			if err := sc.q.LockAccess(ctx); err != nil {
 				return err
@@ -213,6 +218,10 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		}
 		return work(session)
 	})
+	if errors.Is(err, database.ErrNoTenant) {
+		return errSignedOut
+	}
+	return err
 }
 
 func (s *scope) grantsOf(userID int32) ([]grant, error) {

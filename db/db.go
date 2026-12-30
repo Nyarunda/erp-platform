@@ -6,12 +6,17 @@ import (
 	"io/fs"
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations/*.sql directory/*.sql
 var files embed.FS
 
-// Migrations returns the migration files.
-func Migrations() fs.FS {
-	sub, err := fs.Sub(files, "migrations")
+// Migrations returns the migrations of every client's database.
+func Migrations() fs.FS { return folder("migrations") }
+
+// Directory returns the migrations of the directory, which lists the clients' databases.
+func Directory() fs.FS { return folder("directory") }
+
+func folder(name string) fs.FS {
+	sub, err := fs.Sub(files, name)
 	if err != nil {
 		panic(err) // the folder is built in, so this cannot happen
 	}

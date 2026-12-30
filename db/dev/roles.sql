@@ -10,3 +10,5 @@ BEGIN
   END IF;
 END
 $$;
+-- The owner role creates a database for each client.
+ALTER ROLE erp_owner CREATEDB;

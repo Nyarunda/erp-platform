@@ -16,10 +16,12 @@ const (
 	secretKey     = "ERP_SECRET_KEY"
 )
 
-// AppDatabaseURL is the connection for serving requests. Its role cannot bypass row security.
+// AppDatabaseURL is the directory, for serving requests. Clients' databases are on the same
+// server and use the same role, which cannot bypass row security.
 func AppDatabaseURL() (string, error) { return required(appDatabase) }
 
-// OwnerDatabaseURL is the connection for migrations. The server never uses it.
+// OwnerDatabaseURL is the directory, for commands that create and update databases. The server
+// never uses it.
 func OwnerDatabaseURL() (string, error) { return required(ownerDatabase) }
 
 // Address is where the server listens. By default only this computer can reach it.

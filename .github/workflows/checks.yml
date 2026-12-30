@@ -88,6 +88,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -f db/dev/roles.sql -f db/dev/database.sql
       - run: bin/erp migrate
       - run: bin/erp create-tenant -code demo -name "Demo Traders" -admin-name "Demo Admin" -admin-email admin@demo.example
+      - run: bin/erp migrate && bin/erp list-tenants | grep 'demo .*ready'
       - name: Start the program and open the first page
         run: |
           ERP_SECRET_KEY=$(bin/erp new-key) bin/erp serve &

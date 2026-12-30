@@ -14,9 +14,9 @@ import (
 
 var tenantCode = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,29}$`)
 
-// CreateTenant adds a tenant with its first roles and administrator, and returns the token of the
-// administrator's set-up link. It needs the owner connection.
-func CreateTenant(ctx context.Context, db *database.DB, code, name, adminName, adminEmail string) (string, error) {
+// CreateTenant makes a tenant's database with its first roles and administrator, and returns the
+// token of the administrator's set-up link. It needs the owner's address of the directory.
+func CreateTenant(ctx context.Context, directoryURL, code, name, adminName, adminEmail string) (string, error) {
 	code = normalise(code)
 	if !tenantCode.MatchString(code) {
 		return "", errors.New("use an organisation code of 2 to 30 small letters, digits and hyphens")
@@ -27,14 +27,18 @@ func CreateTenant(ctx context.Context, db *database.DB, code, name, adminName, a
 	if err := errors.Join(errName, errAdmin, errEmail); err != nil {
 		return "", err
 	}
-	tenantID, err := db.NewTenantID(ctx)
-	if err != nil {
-		return "", err
-	}
 	token := ""
+	err := database.CreateClient(ctx, directoryURL, code, func(db *database.DB, tenantID int32) (err error) {
+		token, err = fillTenant(ctx, db, tenantID, code, name, adminName, email)
+		return err
+	})
+	return token, err
+}
+
+func fillTenant(ctx context.Context, db *database.DB, tenantID int32, code, name, adminName, email string) (token string, err error) {
 	err = inTenant(ctx, db, tenantID, func(s *scope) error {
 		if err := s.q.AddTenant(ctx, accessdb.AddTenantParams{Code: code, Name: name}); err != nil {
-			return explain(err, "tenants_code_key", "Another organisation has this code.")
+			return err
 		}
 		administrator, err := s.q.AddRole(ctx, accessdb.AddRoleParams{Name: "Administrator", IsAdministrator: true})
 		if err != nil {
@@ -66,7 +70,7 @@ func CreateTenant(ctx context.Context, db *database.DB, code, name, adminName, a
 
 // ResetFromServer makes a new set-up link for a user when no administrator can. It needs the
 // owner connection.
-func ResetFromServer(ctx context.Context, db *database.DB, code, email string) (string, error) {
+func ResetFromServer(ctx context.Context, db *database.Clients, code, email string) (string, error) {
 	tenantID, err := db.TenantByCode(ctx, normalise(code))
 	if err != nil {
 		return "", err

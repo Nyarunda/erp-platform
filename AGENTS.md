@@ -39,7 +39,8 @@ All of these also run on every pull request.
 
 ## Code rules
 
-- Read and write tenant data only through `database.InTenant`.
+- Each client has an own database. Read and write tenant data only through `InTenant`, which finds it. Never add a table or query that spans clients.
+- Put business data in `db/migrations`, never in the directory (`db/directory`).
 - Add an API address with `signedIn` in `internal/server/access.go` and state the permission it needs. Add it to the lists in `access_test.go`.
 - Add a permission in `internal/access/access.go` and its words in `web/src/permissions.ts`.
 - Record changes to access and setup with `record`.
@@ -52,7 +53,7 @@ All of these also run on every pull request.
 2. Posted rows are never updated or deleted. Corrections are new batches: reversal, reclassification or adjustment.
 3. Every batch balances, in total and for each value of the balancing dimension.
 4. Period balances and stock balances are the only stored totals allowed. They are written in the same transaction as their entries, can be rebuilt from them, and are compared with them every night. Do not store any other balance.
-5. Every table has `tenant_id` in its key and row security switched on. Every key between tables includes it.
+5. Every table has `tenant_id` in its key and row security switched on, as a second safeguard next to own databases. Every key between tables includes it.
 6. Money is a decimal type, never floating point: no `float64` in Go, and amounts travel to the browser as text. Store transaction, account and company amounts.
 7. Members, students, tenants, suppliers and policies are parties or contracts, and items are items. None of them is a dimension.
 8. Account choice, tax, statement layout and country rules are setup. Do not write them into code, and do not copy the posting service for a country or client.
