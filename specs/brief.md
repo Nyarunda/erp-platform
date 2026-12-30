@@ -48,7 +48,7 @@ A client is set up, not programmed: companies, accounts, dimensions, posting rul
 
 - **First release:** the core ERP described above. SACCO, insurance, school and other apps follow, in the order clients need them.
 - **Not in the first release:** payroll, manufacturing, sales orders and price lists, trade between own companies, and consolidation runs. The tables allow for consolidation from the start.
-- **Accounting standard:** reports start with a general layout. IFRS and country layouts are added as setup.
+- **Accounting standard:** not chosen yet. Reports start with a general layout. IFRS and country layouts are added as setup.
 - **Security:** clients include financial institutions, so the system must withstand fast automated attacks.
 
 ## Success looks like
@@ -59,6 +59,8 @@ A client is set up, not programmed: companies, accounts, dimensions, posting rul
 - Any figure on a statement can be traced to its source document.
 
 ## Assumptions to confirm
+
+The owner has not confirmed these. What is decided is in the [roadmap](roadmap.md#owner-decisions).
 
 - Clients are mainly in Kenya, so shillings, M-Pesa and KRA rules come first.
 - English is the first language of the product.

@@ -167,6 +167,7 @@ Both use the open items in the finance design. They differ in direction, not in 
 | Reports | Aged payables, payments due, supplier statement | Aged receivables, customer statement, collection |
 
 - A payment can settle many documents, in part or in full. Unmatched money stays as an advance.
+- **Built so far:** customers, suppliers and bank accounts exist for each company as [sub-accounts](../../specs/features/account-types/plan.md) with a posting group. Item 9 adds the shared record of the person or business behind them, which this page calls a party.
 - One party can be both supplier and customer. Setting one balance off against the other is a posted document.
 - Withholding tax is calculated at payment or invoice, as the tax setup says.
 - Customer invoices in the core cover items and services. Selling an item also posts its cost. Quotations, sales orders and price lists are not in the core yet.

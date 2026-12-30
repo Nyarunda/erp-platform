@@ -1,6 +1,6 @@
 # Back up and restore
 
-Each organisation has its own database, so one can be restored without touching the others. Scheduled backups come with the hosting feature.
+Each organisation has its own database, so one can be restored without touching the others. Scheduled backups come with the hosting feature, and are needed [before the first real client goes live](../specs/roadmap.md#before-the-first-real-client-goes-live).
 
 Use a PostgreSQL superuser, such as `postgres`. The program's own roles cannot make a backup, because row security also applies to them. `erp list-tenants` shows the database of each organisation. The examples use `erp_client_1`.
 

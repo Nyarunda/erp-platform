@@ -18,7 +18,7 @@ Posting needs accounts to post to and dimensions to analyse by. Finance staff mu
 
 4. Each company has its own accounts, with a code, a name and a category. They form a tree. A **group** only holds other accounts. Every other account can be posted to.
 5. An account and the group above it have the same kind.
-6. An account has a type: general, bank, cash, receivable, payable, inventory, goods received not invoiced, fixed asset, accumulated depreciation or tax. The type must fit the kind. Inventory, goods received not invoiced, fixed asset, accumulated depreciation, receivable and payable accounts are **control accounts**: a module keeps their detail, and item 5 refuses manual journals on them.
+6. An account has a type: general, bank, cash, receivable, payable, inventory, goods received not invoiced, fixed asset, accumulated depreciation or tax. The type must fit the kind. Inventory, goods received not invoiced, fixed asset, accumulated depreciation, receivable and payable accounts are **control accounts**: a module keeps their detail, and item 5 refuses manual journals on them. Since [account types](../account-types/requirements.md), a journal line can use a receivable or payable account when it names a customer or supplier.
 7. An account can have its own currency. Without one it uses the company's.
 8. An account can be moved, switched off, or removed while nothing uses it. A group cannot be switched off.
 

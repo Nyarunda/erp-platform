@@ -3,28 +3,40 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service, journals, approvals, notifications, customers, suppliers and bank accounts, the trial balance and ledger detail are built. There are no statements yet |
+| State | Built: organisations, access, accounts, dimensions, periods, posting, journals, approvals, customers, suppliers, bank accounts, the trial balance and ledger detail. Next: roadmap item 7, statements. See the [handover note](docs/handover.md) |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
-This file wins over surrounding code and general standards. If a rule is wrong, change it here first.
+These rules are for everyone who changes this repository, people and coding agents of any make. This file wins over surrounding code and general standards. If a rule is wrong, change it here first.
 
 ## Read before you start
 
 | Document | Holds |
 | --- | --- |
+| [docs/handover.md](docs/handover.md) | Where the work stands, how to start, and known traps. Read it first when you are new here |
 | [specs/brief.md](specs/brief.md) | The business: problem, users, what the product must do |
 | [specs/tech-design.md](specs/tech-design.md) | How it is solved, with decisions and reasons |
 | [specs/roadmap.md](specs/roadmap.md) | Ordered work with done criteria |
 | [docs/finance/design.md](docs/finance/design.md) | Read before any finance change |
+| [docs/finance/report-cases.md](docs/finance/report-cases.md) | Read before any change to reports: the cases that every statement must pass |
 | [docs/finance/processes.md](docs/finance/processes.md) | Read before any change to tax, payments, bank, currency, collections or period-end runs |
 | [docs/core/design.md](docs/core/design.md) | Read before any change to items, inventory, procurement, assets, payables, receivables or budgets |
 
 ## Git
 
 - Never touch, stage or revert someone else's uncommitted files.
-- Work on `feature/<slug>`, one pull request per feature. Merge only when the owner says so.
+- Work on `feature/<slug>`, started from the latest `main`, one pull request per feature. Split a large feature into pull requests that each work by themselves.
+- Never push to `main`. The owner merges, or tells you to merge a named pull request.
+- A pull request says in plain language what changes for users, what was checked and how, what was not checked, and what to do after deploying. All checks on it must be green.
+- When two open branches both add a migration, give them different numbers and say in the pull request which one merges first.
 - Never commit secrets, client data or real personal data. Test data is invented.
+
+## Working with the owner
+
+- The owner decides the goal, reads plain language, and tries the pages. Explain a choice by what users will notice, not by code.
+- Ask only when the answer changes the goal or cannot be undone later. Otherwise take the sensible default, write it under **Open questions** in the spec, and go on.
+- Record each answer in the spec, and in the [owner decisions](specs/roadmap.md#owner-decisions) when it counts for more than one feature.
+- Report honestly. Say which checks you ran, which failed, and which you could not run.
 
 ## Commands
 
@@ -35,7 +47,7 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 | Build everything | `npm run build` in `web`, then `go build -o bin/ ./cmd/erp` |
 | Update generated code after changing SQL | `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0 generate` |
 
-All of these also run on every pull request.
+All of these also run on every pull request, the Go tests with `-race`, together with a check for weak dependencies and for secrets. See [checks.yml](.github/workflows/checks.yml).
 
 ## Code rules
 
@@ -64,7 +76,7 @@ All of these also run on every pull request.
 4. Period balances and stock balances are the only stored totals allowed. They are written in the same transaction as their entries, can be rebuilt from them, and are compared with them every night. Do not store any other balance.
 5. Every table has `tenant_id` in its key and row security switched on, as a second safeguard next to own databases. Every key between tables includes it.
 6. Money is a decimal type, never floating point: no `float64` in Go, and amounts travel to the browser as text. Store transaction, account and company amounts.
-7. Members, students, tenants, suppliers and policies are parties or contracts, and items are items. None of them is a dimension.
+7. Members, students, tenants, customers, suppliers and policies are sub-accounts or contracts, and items are items. None of them is a dimension. The posted line itself names the sub-account, so never store its balance anywhere else.
 8. Account choice, tax, statement layout and country rules are setup. Do not write them into code, and do not copy the posting service for a country or client.
 9. Stock never goes negative, and a late cost is a new entry. Never recalculate posted stock movements.
 10. A year is closed and reopened only through its functions, with a logged reason.
@@ -90,17 +102,18 @@ Each feature lives in `specs/features/<slug>/`, copied from [`_template`](specs/
 
 1. **Spec:** write requirements, plan and acceptance. No code before the spec.
 2. **Implement:** small slices; build and test after each. If the code must differ, change the spec first.
-3. **Test:** all tests pass. List what needs a manual check. Never weaken or skip a test.
+3. **Test:** all tests pass. Then start the program and go through the whole feature in a real browser, also at a phone's width and in dark mode. List what needs a manual check. Never weaken or skip a test.
 4. **Docs:** update the user guide and the changelog.
-5. **User test scripts:** write `user-tests.json` in plain words.
-6. **Finalise:** merge on the owner's word, update the roadmap, and update the technical design if a decision changed.
+5. **User test scripts:** write `user-tests.json` in plain words, for the owner to follow.
+6. **Finalise:** in the same pull request, move the feature to **Done** in the roadmap, adjust later items that it changed, update the handover note, and update the technical design if a decision changed. Then open the pull request. The owner merges.
 
 ## Before finishing a change
 
 - [ ] Acceptance criteria are met, each by a test or a user script
 - [ ] Tests pass, including tenant isolation and ledger immutability
 - [ ] No rule above is broken
-- [ ] User guide, changelog and roadmap are updated
+- [ ] The feature was tried in a real browser
+- [ ] User guide, changelog, roadmap and handover note are updated
 - [ ] No secrets or real client data are in the change
 
 Write for the real users: plain English, short sentences, button names in **bold**.

@@ -27,29 +27,46 @@ flowchart TD
 
 Modules and apps call the finance engine through its interfaces and never write to its tables. Apps call the core modules in the same way.
 
-| Interface | Does |
+| Interface | Does | State |
+| --- | --- | --- |
+| Post | Checks and writes one balanced batch; a repeated request posts once | Built, except closing a year |
+| Reverse | Posts the opposite batch and frees what the original settled | Built. Settled items come in item 9 |
+| Settle | Matches receipts, payments, credits and advances to open items, and unmatches them | Items 9 and 10 |
+| Run | Previews, posts and reverses a period-end run | Item 14 |
+| Check budget | Checks the available amount and reserves it in one step | Item 15 |
+| Periods | Opens, closes and reopens periods and years | Built for periods. Closing a year is item 20 |
+| Report | Runs a report definition for a company, period and breakdown | Item 7 |
+| Approve | Asks for approval of a document and refuses it without one | Built |
+
+## Where the code is
+
+| Folder | Holds |
 | --- | --- |
-| Post | Checks and writes one balanced batch; a repeated request posts once |
-| Reverse | Posts the opposite batch and frees what the original settled |
-| Settle | Matches receipts, payments, credits and advances to open items, and unmatches them |
-| Run | Previews, posts and reverses a period-end run |
-| Check budget | Checks the available amount and reserves it in one step |
-| Periods | Opens, closes and reopens periods and years |
-| Report | Runs a report definition for a company, period and breakdown |
+| `cmd/erp` | The program and its commands |
+| `internal/server` | Every web address, with the permission it needs |
+| `internal/access` | Sign-in, users, roles, permissions and the activity records |
+| `internal/finance` | Accounts, dimensions, periods, posting, journals, sub-accounts and the ledger |
+| `internal/approval`, `internal/notify` | The approval engine, and notifications |
+| `internal/database`, `db/directory` | Finding, creating and updating each client's database |
+| `db/migrations` | Tables and database functions of a client's database |
+| `internal/testdb` | A fresh database for each test |
+| `web/src` | Pages, shared components, and `style.css` with the look |
+
+A file named `queries.sql` in a module is turned into Go code by sqlc, in the folder next to it that ends in `db`.
 
 ## Decisions
 
 | Decision | Choice | Why | Status |
 | --- | --- | --- | --- |
-| Database | PostgreSQL | Row security and exact snapshots are built in | Recommended, prototyped |
-| Tenant isolation | An own database for each client, found through a small directory. `tenant_id` and row security stay as a second safeguard | Owner's choice. One client can be backed up, restored or moved alone, and one client's fault stays with that client | Decided 30 December 2026, replacing shared tables |
-| Ledger | Entries are never edited; reversal is recorded on the new batch | Clean audit trail | Decided |
-| Period balances | Stored, in the same transaction as the ledger | Statements took under 0.1 seconds instead of up to 6 on 5 million lines | Recommended, prototyped |
-| Busy accounts | Each balance may be spread over up to four rows | Users posting to one bank account wait less | Recommended, prototyped |
-| Dimensions | Unlimited, in trees, stored as dimension sets | New analysis without new columns | Decided |
-| Branch or fund balance | Clearing lines are added automatically | Each branch has its own balance sheet | Recommended, prototyped |
+| Database | PostgreSQL | Row security and exact snapshots are built in | Built in item 1 |
+| Tenant isolation | An own database for each client, found through a small directory. `tenant_id` and row security stay as a second safeguard | Owner's choice. One client can be backed up, restored or moved alone, and one client's fault stays with that client | Decided 30 December 2026, replacing shared tables. Built |
+| Ledger | Entries are never edited; reversal is recorded on the new batch | Clean audit trail | Built in item 5 |
+| Period balances | Stored, in the same transaction as the ledger | Statements took under 0.1 seconds instead of up to 6 on 5 million lines | Built in item 5 |
+| Busy accounts | Each balance may be spread over up to four rows | Users posting to one bank account wait less | Built in item 5 |
+| Dimensions | Unlimited, in trees, stored as dimension sets | New analysis without new columns | Built in item 3 |
+| Branch or fund balance | Clearing lines are added automatically | Each branch has its own balance sheet | Built in item 5 |
 | Module detail | Stock, assets and open items are written in the same transaction as the ledger | Each module always agrees with its control account | Recommended |
-| Customers, suppliers and bank accounts | A sub-account on the ledger line itself. Its group gives the control account, which then takes no other lines. An app registers its own types, such as savings accounts | The detail cannot differ from the ledger, and a new type needs no change to the posting service | Asked for by the owner on 30 December 2026 |
+| Customers, suppliers and bank accounts | A sub-account on the ledger line itself. Its group gives the control account, which then takes no other lines. An app registers its own types, such as savings accounts | The detail cannot differ from the ledger, and a new type needs no change to the posting service | Built with account types |
 | Stock value | Weighted average for each location; no negative stock; late costs are new entries | Exact cost, and nothing posted is rewritten | Recommended, rules simulated |
 | Goods received | Posted at once against goods received not invoiced | Stock and debts are right before the invoice arrives | Recommended |
 | Depreciation | Main book posts, other books report; one run with a preview | Tax and accounting lives can differ | Recommended |
@@ -58,7 +75,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Currency revaluation | Restates each open item, no reversal next period | Every document shows its current value | Recommended, rules simulated |
 | Matching and tax returns | Link rows; the entries never change | Filed returns and matched items can be proved later | Recommended |
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
-| Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Recommended |
+| Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Built in item 5. Rates and revaluation come in item 18 |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
 | Sign-in | Organisation code, email, password and a phone code for every user, in one step | A stolen password is not enough, and a wrong answer shows nothing | Built in item 2 |
 | Permissions | Fixed list in code; roles are each tenant's setup, given for all companies or for one | New clients need no code | Built in item 2 |
@@ -108,7 +125,7 @@ The database holds the posting functions, row security and balances, so the fina
 
 **What we now build ourselves.** Go has no ready-made administration screens, user accounts or permissions. Roadmap item 1 covers the application skeleton and item 2 covers sign-in, roles and permissions. Setup screens are built with each feature.
 
-**Report engine.** The prototype engine is Python and was always throwaway. Item 7 writes it in Go, with the same test cases. The measured speeds come mainly from the database, but measure them again in Go.
+**Report engine.** The prototype engine is Python and was always throwaway. It is not in this repository. Item 7 writes the engine in Go, and must pass the same cases, which are in [report cases](../docs/finance/report-cases.md). The measured speeds come mainly from the database, but measure them again in Go.
 
 ## Security baseline
 
@@ -117,7 +134,7 @@ Attack tools now automate a whole intrusion, and financial services are a target
 | Risk | What we do |
 | --- | --- |
 | Reading another client's or branch's records | An own database for each client, row security in it, and a permission check on every request |
-| Forged or stolen sign-in | Multi-factor sign-in for finance and administrator roles; short sessions; signed single sign-on responses are verified |
+| Forged or stolen sign-in | A second factor for every user; short sessions; signed single sign-on responses are verified |
 | Direct change to the ledger | The application role cannot write ledger tables, and nobody can change a posted row; the audit log is copied outside the database |
 | Fast automated posting or data export | Limits on rate, amount and volume, with alerts |
 | Injection through formulas, filters or uploads | A small formula language, parameterised queries, checked file types |

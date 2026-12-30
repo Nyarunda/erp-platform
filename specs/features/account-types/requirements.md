@@ -43,4 +43,6 @@ What one customer owes cannot be seen while a journal can only use ledger accoun
 
 ## Open questions
 
-- Should each customer have usual dimension values, such as its branch? Until decided, the rules of the control account count
+| Question | Default if nobody answers |
+| --- | --- |
+| Should each customer have usual dimension values, such as its branch? | Not yet. The rules of the control account count. Item 9 looks at it again |
