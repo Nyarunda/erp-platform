@@ -34,24 +34,34 @@ const (
 	SeePeriods    Permission = "periods.view"
 	ManagePeriods Permission = "periods.manage"
 	ReopenPeriods Permission = "periods.reopen"
+
+	SeeJournals        Permission = "journals.view"
+	PostJournals       Permission = "journals.post"
+	PostAdjustments    Permission = "journals.adjust"
+	ManagePostingRules Permission = "posting.manage"
 )
 
 // permissions lists every permission, whether it can be limited to one company or to one
-// dimension value, and the permission that comes with it.
+// dimension value, and the permissions that come with it.
 var permissions = map[Permission]struct {
 	perCompany, perValue bool
-	includes             Permission
+	includes             []Permission
 }{
 	ManageCompanies:  {},
 	ManageUsers:      {},
 	ManageRoles:      {},
 	SeeActivity:      {},
 	SeeAccounts:      {perCompany: true, perValue: true},
-	ManageAccounts:   {perCompany: true, includes: SeeAccounts},
-	ManageDimensions: {includes: SeeAccounts},
+	ManageAccounts:   {perCompany: true, includes: []Permission{SeeAccounts}},
+	ManageDimensions: {includes: []Permission{SeeAccounts}},
 	SeePeriods:       {perCompany: true, perValue: true},
-	ManagePeriods:    {perCompany: true, includes: SeePeriods},
-	ReopenPeriods:    {perCompany: true, includes: SeePeriods},
+	ManagePeriods:    {perCompany: true, includes: []Permission{SeePeriods}},
+	ReopenPeriods:    {perCompany: true, includes: []Permission{SeePeriods}},
+	SeeJournals:      {perCompany: true, perValue: true},
+	PostJournals:     {perCompany: true, perValue: true, includes: []Permission{SeeJournals, SeeAccounts, SeePeriods}},
+	PostAdjustments: {perCompany: true, perValue: true,
+		includes: []Permission{PostJournals, SeeJournals, SeeAccounts, SeePeriods}},
+	ManagePostingRules: {perCompany: true, includes: []Permission{SeeAccounts}},
 }
 
 // Place is where a permission counts: in one company or in all, and for one dimension value with
@@ -68,6 +78,7 @@ const (
 	SignedOut
 	Forbidden
 	NotFound
+	TooMany
 )
 
 // Refusal is an answer that the user may read. Every other error stays in the log.
@@ -177,6 +188,12 @@ type Session struct {
 	grants []grant
 }
 
+// User is the number of the signed-in user, which counts only within the tenant.
+func (s *Session) User() int32 { return s.user.UserID }
+
+// Tenant is the number of the user's tenant.
+func (s *Session) Tenant() int32 { return s.tenantID }
+
 // Can reports whether the user has the permission in the whole place.
 func (s *Session) Can(p Permission, at Place) bool {
 	return slices.ContainsFunc(s.grants, func(g grant) bool { return g.covers(at) && g.allows(p) })
@@ -203,6 +220,22 @@ func (s *Session) Values(p Permission, dimensionID int32) (values []int32, limit
 		values = append(values, g.within...)
 	}
 	return values, true
+}
+
+// Reach returns the dimension values, over all dimensions, for which the user has the permission in
+// a company. When everything is true, the user has it there without a limit.
+func (s *Session) Reach(p Permission, companyID int32) (values []int32, everything bool) {
+	values = []int32{}
+	for _, g := range s.grants {
+		if !g.allows(p) || (g.CompanyID != 0 && g.CompanyID != companyID) {
+			continue
+		}
+		if g.ValueID == 0 {
+			return []int32{}, true
+		}
+		values = append(values, g.within...)
+	}
+	return values, false
 }
 
 // LimitedIn reports whether any of the user's roles is limited to a value of the dimension.
@@ -334,7 +367,7 @@ func (s *scope) grantsOf(userID int32) ([]grant, error) {
 		role := roles[a.RoleID]
 		g := grant{administrator: role.IsAdministrator, permissions: slices.Clone(role.Permissions)}
 		for _, p := range role.Permissions {
-			if also := permissions[Permission(p)].includes; also != "" {
+			for _, also := range permissions[Permission(p)].includes {
 				g.permissions = append(g.permissions, string(also))
 			}
 		}

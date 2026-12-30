@@ -73,6 +73,7 @@ func (s *Session) saveCompany(id int32, c Company) error {
 		}
 	}
 	if err != nil {
+		err = explain(err, "gl_batches_currency", "This company has posted entries, so its currency cannot change.")
 		return explain(err, "companies_tenant_id_code_key", "Another company has this code.")
 	}
 	return s.record(action, "%s %s, %s", c.Code, name, c.Currency)

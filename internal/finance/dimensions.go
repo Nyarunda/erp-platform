@@ -101,8 +101,10 @@ func saveDimension(s *access.Session, id int32, d Dimension) error {
 	if err != nil {
 		return explain(err, map[string]string{"dimensions_tenant_id_code_key": "Another dimension has this code."})
 	}
-	if err := q.DeleteDimensionCompanies(s.Context(), id); err != nil {
-		return err
+	err = q.DeleteDimensionCompanies(s.Context(), financedb.DeleteDimensionCompaniesParams{DimensionID: id, Keep: append([]int32{}, d.CompanyIDs...)})
+	if err != nil {
+		const used = "The posting rules of a company use this dimension. Change those rules first."
+		return explain(err, map[string]string{"dimension_rules_dimension": used, "balancing_dimensions_dimension": used})
 	}
 	err = q.AddDimensionCompanies(s.Context(), financedb.AddDimensionCompaniesParams{DimensionID: id, CompanyIds: d.CompanyIDs})
 	if err != nil {
@@ -185,6 +187,7 @@ func explainValue(err error) error {
 		"dimension_values_parent":                          "Only a group of the same dimension can hold other values.",
 		"dimension_values_group":                           "A group cannot be switched off.",
 		"dimension_set_entries_value":                      "This value is in use, so it cannot become a group.",
+		"dimension_rules_default":                          "A posting rule fills in this value, so it cannot become a group.",
 	})
 }
 

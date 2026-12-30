@@ -47,6 +47,14 @@ type Activity struct {
 	Detail     string
 }
 
+type BalancingDimension struct {
+	TenantID          int32
+	CompanyID         int32
+	DimensionID       int32
+	ClearingAccountID int32
+	AccountIsGroup    bool
+}
+
 type Company struct {
 	TenantID  int32
 	CompanyID int32
@@ -66,6 +74,17 @@ type DimensionCompany struct {
 	TenantID    int32
 	DimensionID int32
 	CompanyID   int32
+}
+
+type DimensionRule struct {
+	TenantID     int32
+	RuleID       int32
+	CompanyID    int32
+	AccountID    *int32
+	DimensionID  int32
+	Rule         string
+	ValueID      *int32
+	ValueIsGroup *bool
 }
 
 type DimensionSet struct {
@@ -94,12 +113,88 @@ type DimensionValue struct {
 	ParentIsGroup bool
 }
 
+type DocumentNumber struct {
+	TenantID   int32
+	CompanyID  int32
+	SourceType string
+	LastNumber int64
+}
+
 type FiscalYear struct {
 	TenantID  int32
 	CompanyID int32
 	YearID    int32
 	Starts    pgtype.Date
 	Ends      pgtype.Date
+}
+
+type GlBalance struct {
+	TenantID       int32
+	CompanyID      int32
+	PeriodID       int32
+	AccountID      int32
+	DimensionSetID int64
+	BatchClass     string
+	Slot           int16
+	Debit          pgtype.Numeric
+	Credit         pgtype.Numeric
+}
+
+type GlBatch struct {
+	TenantID        int32
+	CompanyID       int32
+	BatchID         int64
+	PeriodID        int32
+	PostingDate     pgtype.Date
+	BatchClass      string
+	SourceType      string
+	SourceID        string
+	Reference       string
+	Description     string
+	Currency        string
+	IdempotencyKey  string
+	RequestHash     []byte
+	ReversesBatchID *int64
+	PostedAt        pgtype.Timestamptz
+	PostedBy        *int32
+	PostedXid       pgtype.Uint64
+}
+
+type GlEntry struct {
+	TenantID       int32
+	CompanyID      int32
+	BatchID        int64
+	LineNo         int32
+	AccountID      int32
+	PostingDate    pgtype.Date
+	PeriodID       int32
+	DimensionSetID int64
+	Note           string
+	Amount         pgtype.Numeric
+	Debit          pgtype.Numeric
+	Credit         pgtype.Numeric
+	TxnCurrency    string
+	TxnAmount      pgtype.Numeric
+	AccountAmount  pgtype.Numeric
+	IsAutomatic    bool
+	AccountIsGroup bool
+}
+
+type JournalDraft struct {
+	TenantID  int32
+	CompanyID int32
+	DraftID   int32
+	Version   int32
+	Content   []byte
+	CreatedBy int32
+	SavedBy   int32
+	SavedAt   pgtype.Timestamptz
+}
+
+type JournalLimit struct {
+	TenantID  int32
+	CompanyID int32
+	Amount    pgtype.Numeric
 }
 
 type Period struct {

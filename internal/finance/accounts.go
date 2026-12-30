@@ -1,4 +1,5 @@
 // Package finance holds the finance setup: account categories, accounts, dimensions, fiscal years and periods.
+// It also holds the posting service, its rules and journals.
 package finance
 
 import (
@@ -190,6 +191,7 @@ func saveAccount(s *access.Session, companyID, id int32, a Account) error {
 			"accounts_tenant_id_company_id_code_key": "Another account of this company has this code.",
 			"accounts_parent":                        "Only a group can hold other accounts, and all of them must be of the same kind, such as asset.",
 			"accounts_type":                          "This account type does not fit the kind of the category. A receivable account, for example, needs an asset category.",
+			"accounts_posted":                        "This account has posted entries, so its category, type, currency and group setting cannot change.",
 			"accounts_group":                         "A group has no type or currency of its own and cannot be switched off.",
 		})
 	}
