@@ -10,13 +10,13 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Core modules design | Owner's review of the [decisions to confirm](../docs/core/design.md#decisions-to-confirm) |
 | Finance processes check, 42 processes | Owner's review of the [decisions to confirm](../docs/finance/processes.md#decisions-to-confirm) |
 | Core ERP first, industry apps by client | Nothing |
-| Application stack: Go, Vue and Tailwind CSS | Libraries are proven in item 1 |
+| Application stack: Go, Vue and Tailwind CSS | Nothing |
+| Item 1, [project foundation](features/project-foundation/requirements.md) | The two [user scripts](features/project-foundation/user-tests.json) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 1 | Project foundation | Proves the chosen libraries before anything depends on them | The Go server and a Vue page start, tests run on every pull request, and one ledger table works from Go with row security, shared connections and exact decimal amounts |
 | 2 | Tenants, companies, sign-in and access | Everything belongs to a tenant, and Go has no ready-made accounts or permissions | Users sign in with a second factor, roles limit what they can do, and a user of one tenant cannot see another's data, shown by tests |
 | 3 | Accounts, categories and dimensions | Posting needs them | A finance administrator sets up accounts and a branch tree on screen |
 | 4 | Fiscal years and periods | Posting checks the period | Years open from any month, and periods close in order |

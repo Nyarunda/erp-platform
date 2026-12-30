@@ -1,0 +1,112 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server and database (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["16", "18"]
+    services:
+      database:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: local-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ERP_TEST_DATABASE_URL: postgres://postgres:local-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l cmd db internal web/*.go)"
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  generated:
+    name: Generated code is current
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go mod tidy -diff
+      - run: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0 diff
+
+  program:
+    name: Pages, and the whole program running
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      database:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: local-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ERP_OWNER_DATABASE_URL: postgres://erp_owner:local-only@127.0.0.1:5432/erp
+      ERP_DATABASE_URL: postgres://erp_app:local-only@127.0.0.1:5432/erp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: go build -o bin/erp ./cmd/erp
+      - name: Prepare the database
+        env:
+          PGPASSWORD: local-only
+        run: psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -f db/dev/roles.sql -f db/dev/database.sql
+      - run: bin/erp migrate
+      - name: Start the program and open the first page
+        run: |
+          bin/erp serve &
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/health | grep '"database":"ok"'
+          page=$(curl --fail --silent --show-error http://127.0.0.1:8080/)
+          for file in $(grep -o '/assets/[^"]*' <<< "$page"); do
+            curl --fail --silent --show-error --output /dev/null "http://127.0.0.1:8080$file"
+          done
+          grep -q '/assets/' <<< "$page"
+
+  security:
+    name: Dependencies and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - run: npm audit --audit-level=high
+        working-directory: web
+      - run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner .

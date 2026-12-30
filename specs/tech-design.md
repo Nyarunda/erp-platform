@@ -61,7 +61,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
-| Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Proposal, tested in roadmap item 1 |
+| Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Tested in roadmap item 1 |
 
 ### Stored balances are an exception
 
@@ -71,13 +71,19 @@ Our general rule is to compute balances and never store them twice. Period balan
 
 The database holds the posting functions, row security and balances, so the finance design does not change with the stack. Finance tables and functions are written as SQL migrations, and Go calls the functions.
 
-| Need | Proposal |
+| Need | Choice |
 | --- | --- |
 | Database access | pgx, with sqlc to generate Go code from our SQL. No object mapper: keys have several columns and the SQL must stay visible |
 | Migrations | goose, with plain SQL files |
 | Money in Go | shopspring/decimal. Go has no built-in decimal type, and `float64` is never used for money |
 | Money in the browser | The API sends amounts as text, because JavaScript numbers lose precision. The server does every calculation that is saved or reported |
 | Screens | Vue 3 with TypeScript, Vite, Vue Router, Pinia and Tailwind CSS |
+| Web server | Go's standard library. No web framework is needed |
+
+**What the trial showed.** On PostgreSQL 16 and 18, Go kept tenants apart on shared connections, and 20-digit amounts stayed exact through pgx, sqlc, decimal and JSON. Two points for later items:
+
+- PostgreSQL silently rounds an amount with more than four decimals when it is stored. The posting function must refuse it, as the trial function does.
+- TypeScript stays on version 6 for now, because the Vue type checker does not work with version 7.0 and later yet.
 
 **Tenant setting.** Database connections are shared between requests. Set the tenant inside each transaction, for that transaction only, so that it can never carry over to the next request. A query without a tenant returns no rows. Test both.
 

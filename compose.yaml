@@ -1,0 +1,14 @@
+# PostgreSQL for development only.
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./db/dev/roles.sql:/docker-entrypoint-initdb.d/1-roles.sql:ro
+      - ./db/dev/database.sql:/docker-entrypoint-initdb.d/2-database.sql:ro
+      - database:/var/lib/postgresql
+volumes:
+  database:
