@@ -257,7 +257,11 @@ func (p *person) fillFinance(value int32) {
 		INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
 		  SELECT tenant_id, company_id, '{}', user_id, user_id FROM companies JOIN users USING (tenant_id);
 		INSERT INTO journal_batches (tenant_id, company_id, name, created_by) SELECT tenant_id, company_id, 'Batch', min(user_id) FROM companies JOIN users USING (tenant_id) GROUP BY 1, 2;
-		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies`+fillApprovals)
+		INSERT INTO journal_templates (tenant_id, company_id, name, content) SELECT tenant_id, company_id, 'Rent', '{}' FROM companies;
+		INSERT INTO reports (tenant_id, name, statement) SELECT tenant_id, 'Own', 'income' FROM tenants;
+		INSERT INTO report_versions (tenant_id, report_id, version, layout) SELECT tenant_id, report_id, 1, '{}' FROM reports WHERE name = 'Own';
+		INSERT INTO report_categories SELECT v.tenant_id, v.report_id, 1, c.category_id
+		  FROM report_versions v JOIN account_categories c USING (tenant_id) WHERE v.status = 'draft'`+fillApprovals)
 	if err != nil {
 		p.w.t.Fatal(err)
 	}

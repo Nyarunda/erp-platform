@@ -15,15 +15,15 @@ func (a *api) ledgerRoutes(mux *http.ServeMux) {
 	see := access.Need{Permission: access.SeeLedger, Partly: true}
 	mux.HandleFunc("GET /api/companies/{company}/trial-balance", a.inCompany(see, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		asked := r.URL.Query()
-		value, err := askedNumber(asked, "value")
+		only, err := askedOnly(asked)
 		if err != nil {
 			return nil, err
 		}
-		return finance.ReadTrialBalance(s, company, finance.BalanceQuery{From: asked.Get("from"), To: asked.Get("to"), ValueID: value})
+		return finance.ReadTrialBalance(s, company, finance.BalanceQuery{From: asked.Get("from"), To: asked.Get("to"), Only: only})
 	}))
 	mux.HandleFunc("GET /api/companies/{company}/ledger", a.inCompany(see, func(s *access.Session, company int32, r *http.Request) (any, error) {
 		asked := r.URL.Query()
-		value, err := askedNumber(asked, "value")
+		only, err := askedOnly(asked)
 		if err != nil {
 			return nil, err
 		}
@@ -35,15 +35,48 @@ func (a *api) ledgerRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		if account == nil && sub == nil {
+		figure, err := askedFigure(asked)
+		if err != nil {
+			return nil, err
+		}
+		if account == nil && sub == nil && figure == nil {
 			return nil, &access.Refusal{Reason: access.Invalid, Message: "Choose an account."}
 		}
 		if account == nil {
 			account = new(int32)
 		}
 		return finance.ReadLedger(s, company, finance.LedgerQuery{AccountID: *account, SubID: sub, From: asked.Get("from"), To: asked.Get("to"),
-			ValueID: value, After: asked.Get("after")})
+			Figure: figure, Only: only, After: asked.Get("after")})
 	}))
+}
+
+// askedOnly reads the dimension values that limit an answer. value can be there several times.
+func askedOnly(asked url.Values) (only finance.Only, err error) {
+	for _, text := range asked["value"] {
+		id, err := askedNumber(url.Values{"value": {text}}, "value")
+		if err != nil {
+			return only, err
+		}
+		if id != nil {
+			only.ValueIDs = append(only.ValueIDs, *id)
+		}
+	}
+	only.Without, err = askedNumber(asked, "without")
+	return only, err
+}
+
+// askedFigure reads the line of a statement that an address names, if it names one.
+func askedFigure(asked url.Values) (*finance.Figure, error) {
+	report, err := askedNumber(asked, "report")
+	if err != nil || report == nil {
+		return nil, err
+	}
+	version, err := askedNumber(asked, "version")
+	if err != nil {
+		return nil, err
+	}
+	category, err := askedNumber(asked, "category")
+	return &finance.Figure{ReportID: *report, Version: version, Row: asked.Get("row"), CategoryID: category, Own: asked.Get("own") == "true"}, err
 }
 
 // askedNumber reads a number after the question mark of an address. It is empty when it is not there.

@@ -372,6 +372,32 @@ type PostingGroup struct {
 	AccountType string
 }
 
+type Report struct {
+	TenantID   int32
+	ReportID   int32
+	Name       string
+	Statement  string
+	IsStandard bool
+}
+
+type ReportCategory struct {
+	TenantID   int32
+	ReportID   int32
+	Version    int32
+	CategoryID int32
+}
+
+type ReportVersion struct {
+	TenantID int32
+	ReportID int32
+	Version  int32
+	Status   string
+	Revision int32
+	Layout   []byte
+	SavedBy  *int32
+	SavedAt  pgtype.Timestamptz
+}
+
 type Role struct {
 	TenantID        int32
 	RoleID          int32

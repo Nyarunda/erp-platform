@@ -12,6 +12,23 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const activateReport = `-- name: ActivateReport :execrows
+UPDATE report_versions SET status = 'active' WHERE report_id = $1 AND version = $2 AND status = 'draft'
+`
+
+type ActivateReportParams struct {
+	ReportID int32
+	Version  int32
+}
+
+func (q *Queries) ActivateReport(ctx context.Context, arg ActivateReportParams) (int64, error) {
+	result, err := q.db.Exec(ctx, activateReport, arg.ReportID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addAccount = `-- name: AddAccount :execrows
 INSERT INTO accounts (tenant_id, company_id, code, name, parent_id, is_group, category_id, kind, account_type, currency, is_active)
 SELECT c.tenant_id, $1, $2, $3, $4, $5, c.category_id, c.kind, $6, $7, $8
@@ -243,6 +260,57 @@ func (q *Queries) AddPostingGroup(ctx context.Context, arg AddPostingGroupParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const addReport = `-- name: AddReport :one
+INSERT INTO reports (tenant_id, name, statement) VALUES (current_tenant_id(), $1, $2) RETURNING report_id
+`
+
+type AddReportParams struct {
+	Name      string
+	Statement string
+}
+
+func (q *Queries) AddReport(ctx context.Context, arg AddReportParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addReport, arg.Name, arg.Statement)
+	var report_id int32
+	err := row.Scan(&report_id)
+	return report_id, err
+}
+
+const addReportCategories = `-- name: AddReportCategories :exec
+INSERT INTO report_categories (tenant_id, report_id, version, category_id)
+SELECT DISTINCT current_tenant_id(), $1::int, $2::int, unnest($3::int[])
+`
+
+type AddReportCategoriesParams struct {
+	ReportID    int32
+	Version     int32
+	CategoryIds []int32
+}
+
+func (q *Queries) AddReportCategories(ctx context.Context, arg AddReportCategoriesParams) error {
+	_, err := q.db.Exec(ctx, addReportCategories, arg.ReportID, arg.Version, arg.CategoryIds)
+	return err
+}
+
+const addReportDraft = `-- name: AddReportDraft :one
+INSERT INTO report_versions (tenant_id, report_id, version, layout, saved_by)
+SELECT current_tenant_id(), $1::int, coalesce(max(version), 0) + 1, $2, $3::int FROM report_versions WHERE report_id = $1::int
+RETURNING version
+`
+
+type AddReportDraftParams struct {
+	ReportID int32
+	Layout   []byte
+	UserID   int32
+}
+
+func (q *Queries) AddReportDraft(ctx context.Context, arg AddReportDraftParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addReportDraft, arg.ReportID, arg.Layout, arg.UserID)
+	var version int32
+	err := row.Scan(&version)
+	return version, err
 }
 
 const addSubAccount = `-- name: AddSubAccount :exec
@@ -539,6 +607,41 @@ func (q *Queries) DeletePostingGroup(ctx context.Context, arg DeletePostingGroup
 	return i, err
 }
 
+const deleteReportCategories = `-- name: DeleteReportCategories :exec
+DELETE FROM report_categories WHERE report_id = $1 AND version = $2
+`
+
+type DeleteReportCategoriesParams struct {
+	ReportID int32
+	Version  int32
+}
+
+func (q *Queries) DeleteReportCategories(ctx context.Context, arg DeleteReportCategoriesParams) error {
+	_, err := q.db.Exec(ctx, deleteReportCategories, arg.ReportID, arg.Version)
+	return err
+}
+
+const deleteReportDraft = `-- name: DeleteReportDraft :execrows
+DELETE FROM report_versions WHERE report_id = $1 AND status = 'draft'
+`
+
+func (q *Queries) DeleteReportDraft(ctx context.Context, reportID int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReportDraft, reportID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteReportWithoutVersions = `-- name: DeleteReportWithoutVersions :exec
+DELETE FROM reports r WHERE r.report_id = $1 AND NOT EXISTS (SELECT FROM report_versions v WHERE v.tenant_id = r.tenant_id AND v.report_id = r.report_id)
+`
+
+func (q *Queries) DeleteReportWithoutVersions(ctx context.Context, reportID int32) error {
+	_, err := q.db.Exec(ctx, deleteReportWithoutVersions, reportID)
+	return err
+}
+
 const deleteSubAccount = `-- name: DeleteSubAccount :one
 DELETE FROM sub_accounts WHERE company_id = $1 AND sub_account_id = $2 RETURNING sub_type, code, name
 `
@@ -755,6 +858,53 @@ func (q *Queries) GetJournalNumber(ctx context.Context, arg GetJournalNumberPara
 	return source_id, err
 }
 
+const getReport = `-- name: GetReport :one
+SELECT name, statement, is_standard FROM reports WHERE report_id = $1
+`
+
+type GetReportRow struct {
+	Name       string
+	Statement  string
+	IsStandard bool
+}
+
+func (q *Queries) GetReport(ctx context.Context, reportID int32) (GetReportRow, error) {
+	row := q.db.QueryRow(ctx, getReport, reportID)
+	var i GetReportRow
+	err := row.Scan(&i.Name, &i.Statement, &i.IsStandard)
+	return i, err
+}
+
+const getReportVersion = `-- name: GetReportVersion :one
+SELECT version, status, revision, layout FROM report_versions
+WHERE report_id = $1 AND (version = $2::int OR ($2::int IS NULL AND status = 'active'))
+`
+
+type GetReportVersionParams struct {
+	ReportID int32
+	Version  *int32
+}
+
+type GetReportVersionRow struct {
+	Version  int32
+	Status   string
+	Revision int32
+	Layout   []byte
+}
+
+// Without a version it is the one in use.
+func (q *Queries) GetReportVersion(ctx context.Context, arg GetReportVersionParams) (GetReportVersionRow, error) {
+	row := q.db.QueryRow(ctx, getReportVersion, arg.ReportID, arg.Version)
+	var i GetReportVersionRow
+	err := row.Scan(
+		&i.Version,
+		&i.Status,
+		&i.Revision,
+		&i.Layout,
+	)
+	return i, err
+}
+
 const getSubAccount = `-- name: GetSubAccount :one
 SELECT s.sub_type, s.code, s.name, g.account_id FROM sub_accounts s JOIN posting_groups g USING (tenant_id, company_id, group_id)
 WHERE s.company_id = $1 AND s.sub_account_id = $2
@@ -887,6 +1037,50 @@ func (q *Queries) ListAccounts(ctx context.Context, companyID int32) ([]ListAcco
 			&i.IsActive,
 			&i.IsControl,
 			&i.KeptFor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllAccounts = `-- name: ListAllAccounts :many
+SELECT c.code AS company, a.account_id, a.company_id, a.code, a.name, a.category_id, a.kind FROM accounts a JOIN companies c USING (tenant_id, company_id)
+WHERE NOT a.is_group AND ($1::int IS NULL OR a.company_id = $1) ORDER BY c.code, a.code
+`
+
+type ListAllAccountsRow struct {
+	Company    string
+	AccountID  int32
+	CompanyID  int32
+	Code       string
+	Name       string
+	CategoryID int32
+	Kind       string
+}
+
+// The accounts of every company that can have lines.
+func (q *Queries) ListAllAccounts(ctx context.Context, companyID *int32) ([]ListAllAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listAllAccounts, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllAccountsRow
+	for rows.Next() {
+		var i ListAllAccountsRow
+		if err := rows.Scan(
+			&i.Company,
+			&i.AccountID,
+			&i.CompanyID,
+			&i.Code,
+			&i.Name,
+			&i.CategoryID,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -1472,6 +1666,81 @@ func (q *Queries) ListPostingGroups(ctx context.Context, companyID int32) ([]Lis
 	return items, nil
 }
 
+const listReportVersions = `-- name: ListReportVersions :many
+SELECT v.report_id, v.version, v.status, v.saved_at, coalesce(u.name, '')::text AS saved_by FROM report_versions v
+LEFT JOIN users u ON u.tenant_id = v.tenant_id AND u.user_id = v.saved_by ORDER BY v.report_id, v.version DESC
+`
+
+type ListReportVersionsRow struct {
+	ReportID int32
+	Version  int32
+	Status   string
+	SavedAt  pgtype.Timestamptz
+	SavedBy  string
+}
+
+func (q *Queries) ListReportVersions(ctx context.Context) ([]ListReportVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listReportVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReportVersionsRow
+	for rows.Next() {
+		var i ListReportVersionsRow
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.Version,
+			&i.Status,
+			&i.SavedAt,
+			&i.SavedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReports = `-- name: ListReports :many
+SELECT report_id, name, statement, is_standard FROM reports ORDER BY report_id
+`
+
+type ListReportsRow struct {
+	ReportID   int32
+	Name       string
+	Statement  string
+	IsStandard bool
+}
+
+func (q *Queries) ListReports(ctx context.Context) ([]ListReportsRow, error) {
+	rows, err := q.db.Query(ctx, listReports)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReportsRow
+	for rows.Next() {
+		var i ListReportsRow
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.Name,
+			&i.Statement,
+			&i.IsStandard,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubAccounts = `-- name: ListSubAccounts :many
 SELECT sub_account_id, sub_type, group_id, code, name, is_active FROM sub_accounts WHERE company_id = $1 ORDER BY sub_type, code
 `
@@ -1557,22 +1826,26 @@ WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE ($1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])))
-    AND ($3::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($3::int[])))
+    AND ($3::int = 0 OR $3::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($4::int[])))
+    AND ($5::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $5::int))
 )
 SELECT b.account_id,
-  coalesce(sum(b.debit - b.credit) FILTER (WHERE p.ends < $4::date), 0)::numeric AS opening,
-  coalesce(sum(b.debit) FILTER (WHERE p.ends >= $4::date), 0)::numeric AS debit,
-  coalesce(sum(b.credit) FILTER (WHERE p.ends >= $4::date), 0)::numeric AS credit
+  coalesce(sum(b.debit - b.credit) FILTER (WHERE p.ends < $6::date), 0)::numeric AS opening,
+  coalesce(sum(b.debit) FILTER (WHERE p.ends >= $6::date), 0)::numeric AS debit,
+  coalesce(sum(b.credit) FILTER (WHERE p.ends >= $6::date), 0)::numeric AS credit
 FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
-WHERE b.company_id = $5 AND p.ends <= $6::date AND ($7::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+WHERE b.company_id = $7 AND p.ends <= $8::date AND ($9::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
 GROUP BY b.account_id
 `
 
 type ListTrialBalanceParams struct {
 	Everything bool
 	Reach      []int32
+	Dimensions int32
 	Chosen     []int32
+	Without    int32
 	FromDay    pgtype.Date
 	CompanyID  int32
 	ToDay      pgtype.Date
@@ -1586,13 +1859,16 @@ type ListTrialBalanceRow struct {
 	Credit    decimal.Decimal
 }
 
-// Adds up whole periods. chosen limits it to dimension values, and reach is what the user may see.
-// every_set says that neither of them limits anything, and then the list of sets is not needed.
+// Adds up whole periods. reach is what the user may see. chosen has values of a number of dimensions,
+// and a set must have one of each. without is a dimension that a set must not have. every_set says that
+// nothing limits it, and then the list of sets is not needed.
 func (q *Queries) ListTrialBalance(ctx context.Context, arg ListTrialBalanceParams) ([]ListTrialBalanceRow, error) {
 	rows, err := q.db.Query(ctx, listTrialBalance,
 		arg.Everything,
 		arg.Reach,
+		arg.Dimensions,
 		arg.Chosen,
+		arg.Without,
 		arg.FromDay,
 		arg.CompanyID,
 		arg.ToDay,
@@ -1750,6 +2026,24 @@ func (q *Queries) LockJournalBatch(ctx context.Context, arg LockJournalBatchPara
 	return journal_batch_id, err
 }
 
+const lockReport = `-- name: LockReport :one
+SELECT name, statement, is_standard FROM reports WHERE report_id = $1 FOR UPDATE
+`
+
+type LockReportRow struct {
+	Name       string
+	Statement  string
+	IsStandard bool
+}
+
+// Changes to one definition wait for each other.
+func (q *Queries) LockReport(ctx context.Context, reportID int32) (LockReportRow, error) {
+	row := q.db.QueryRow(ctx, lockReport, reportID)
+	var i LockReportRow
+	err := row.Scan(&i.Name, &i.Statement, &i.IsStandard)
+	return i, err
+}
+
 const postJournal = `-- name: PostJournal :one
 SELECT post_batch($1, $2, $3, to_date($4::text, 'YYYY-MM-DD'), $5, 'journal', NULL, $6, $7, $8)::bigint
 `
@@ -1786,14 +2080,16 @@ WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE ($1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])))
-    AND ($3::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($3::int[])))
+    AND ($3::int = 0 OR $3::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($4::int[])))
+    AND ($5::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $5::int))
 ), points AS MATERIALIZED (
   -- Each sum takes what comes before its point. starts is the first day of the period that has the point.
-  SELECT x.point, x.day, x.batch_id, x.line_no, (SELECT p.starts FROM periods p WHERE p.company_id = $4 AND x.day BETWEEN p.starts AND p.ends) AS starts
-  FROM (SELECT 'opening' AS point, $5::date AS day, 0::bigint AS batch_id, 0::int AS line_no
-        UNION ALL SELECT 'page', $6::date, $7::bigint, $8::int
-        UNION ALL SELECT 'closing', $9::date + 1, 0, 0) x
+  SELECT x.point, x.day, x.batch_id, x.line_no, (SELECT p.starts FROM periods p WHERE p.company_id = $6 AND x.day BETWEEN p.starts AND p.ends) AS starts
+  FROM (SELECT 'opening' AS point, $7::date AS day, 0::bigint AS batch_id, 0::int AS line_no
+        UNION ALL SELECT 'page', $8::date, $9::bigint, $10::int
+        UNION ALL SELECT 'closing', $11::date + 1, 0, 0) x
 ), parts AS (
   -- Whole periods come from the balances, and the period of the point itself from the entries. A sum
   -- for each point makes the database read only the entries of that one period.
@@ -1801,14 +2097,14 @@ WITH sets AS MATERIALIZED (
   FROM points t CROSS JOIN LATERAL (
     SELECT coalesce(sum(b.debit), 0) AS debit, coalesce(sum(b.credit), 0) AS credit
     FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
-    WHERE b.company_id = $4 AND p.ends < t.day AND b.account_id = ANY ($10::int[])
-      AND ($11::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+    WHERE b.company_id = $6 AND p.ends < t.day AND b.account_id = ANY ($12::int[])
+      AND ($13::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
   ) whole CROSS JOIN LATERAL (
     SELECT coalesce(sum(e.debit), 0) AS debit, coalesce(sum(e.credit), 0) AS credit
     FROM gl_entries e
-    WHERE e.company_id = $4 AND e.account_id = ANY ($10::int[]) AND e.posting_date BETWEEN t.starts AND t.day
+    WHERE e.company_id = $6 AND e.account_id = ANY ($12::int[]) AND e.posting_date BETWEEN t.starts AND t.day
       AND (e.posting_date, e.batch_id, e.line_no) <= (t.day, t.batch_id, t.line_no)
-      AND ($11::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+      AND ($13::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
   ) own
 ), sums AS (
   SELECT sum(debit) FILTER (WHERE point = 'opening') AS opening_debit, sum(credit) FILTER (WHERE point = 'opening') AS opening_credit,
@@ -1817,14 +2113,14 @@ WITH sets AS MATERIALIZED (
   FROM parts
 ), page AS (
   -- The first lines of each account come in order from the index, so nothing has to sort them all.
-  SELECT l.tenant_id, l.company_id, l.batch_id, l.line_no, l.account_id, l.posting_date, l.period_id, l.dimension_set_id, l.note, l.amount, l.debit, l.credit, l.txn_currency, l.txn_amount, l.account_amount, l.is_automatic, l.account_is_group, l.sub_account_id FROM unnest($10::int[]) a (id) CROSS JOIN LATERAL (
+  SELECT l.tenant_id, l.company_id, l.batch_id, l.line_no, l.account_id, l.posting_date, l.period_id, l.dimension_set_id, l.note, l.amount, l.debit, l.credit, l.txn_currency, l.txn_amount, l.account_amount, l.is_automatic, l.account_is_group, l.sub_account_id FROM unnest($12::int[]) a (id) CROSS JOIN LATERAL (
     SELECT e.tenant_id, e.company_id, e.batch_id, e.line_no, e.account_id, e.posting_date, e.period_id, e.dimension_set_id, e.note, e.amount, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic, e.account_is_group, e.sub_account_id FROM gl_entries e
-    WHERE e.company_id = $4 AND e.account_id = a.id AND e.posting_date BETWEEN $6::date AND $9::date
-      AND (e.posting_date, e.batch_id, e.line_no) > ($6::date, $7::bigint, $8::int)
-      AND ($11::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
-    ORDER BY e.posting_date, e.batch_id, e.line_no LIMIT $12
+    WHERE e.company_id = $6 AND e.account_id = a.id AND e.posting_date BETWEEN $8::date AND $11::date
+      AND (e.posting_date, e.batch_id, e.line_no) > ($8::date, $9::bigint, $10::int)
+      AND ($13::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+    ORDER BY e.posting_date, e.batch_id, e.line_no LIMIT $14
   ) l
-  ORDER BY l.posting_date, l.batch_id, l.line_no LIMIT $12
+  ORDER BY l.posting_date, l.batch_id, l.line_no LIMIT $14
 )
 SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS opening_credit, s.page_debit::numeric AS page_debit,
   s.page_credit::numeric AS page_credit, s.closing_debit::numeric AS closing_debit, s.closing_credit::numeric AS closing_credit,
@@ -1845,7 +2141,9 @@ ORDER BY e.posting_date, e.batch_id, e.line_no
 type ReadLedgerParams struct {
 	Everything bool
 	Reach      []int32
+	Dimensions int32
 	Chosen     []int32
+	Without    int32
 	CompanyID  int32
 	FromDay    pgtype.Date
 	AfterDay   pgtype.Date
@@ -1888,7 +2186,9 @@ func (q *Queries) ReadLedger(ctx context.Context, arg ReadLedgerParams) ([]ReadL
 	rows, err := q.db.Query(ctx, readLedger,
 		arg.Everything,
 		arg.Reach,
+		arg.Dimensions,
 		arg.Chosen,
+		arg.Without,
 		arg.CompanyID,
 		arg.FromDay,
 		arg.AfterDay,
@@ -1939,27 +2239,131 @@ func (q *Queries) ReadLedger(ctx context.Context, arg ReadLedgerParams) ([]ReadL
 	return items, nil
 }
 
+const readStatement = `-- name: ReadStatement :many
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id, coalesce((SELECT ($1::int[])[array_position($2::int[], s.value_id)] FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])), 0)::int AS part
+  FROM dimension_sets d
+  WHERE NOT $3::boolean
+    AND ($4::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($5::int[])))
+    AND ($6::int = 0 OR $6::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($7::int[])))
+    AND ($8::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $8::int))
+)
+SELECT c.col::int AS col, x.account_id, x.part::int AS part, x.opening::numeric AS opening, x.movement::numeric AS movement,
+  x.this_year::numeric AS this_year, x.closing::numeric AS closing
+FROM generate_series(1, cardinality($9::date[])) AS c (col) CROSS JOIN LATERAL (
+  SELECT b.account_id, coalesce(s.part, 0) AS part,
+    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts < ($9::date[])[c.col]), 0) AS opening,
+    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= ($9::date[])[c.col] AND b.batch_class <> 'closing'), 0) AS movement,
+    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= ($10::date[])[c.col]), 0) AS this_year,
+    sum(b.debit - b.credit) AS closing
+  FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id) LEFT JOIN sets s USING (dimension_set_id)
+  WHERE b.company_id = $11 AND b.account_id = ANY ($12::int[]) AND p.ends <= ($13::date[])[c.col]
+    AND (p.starts >= ($9::date[])[c.col] OR NOT $14::boolean)
+    AND ($3::boolean OR s.dimension_set_id IS NOT NULL)
+  GROUP BY 1, 2
+) x
+`
+
+type ReadStatementParams struct {
+	SplitParts   []int32
+	SplitValues  []int32
+	EverySet     bool
+	Everything   bool
+	Reach        []int32
+	Dimensions   int32
+	Chosen       []int32
+	Without      int32
+	FromDays     []pgtype.Date
+	YearDays     []pgtype.Date
+	CompanyID    int32
+	AccountIds   []int32
+	ToDays       []pgtype.Date
+	OnlyMovement bool
+}
+
+type ReadStatementRow struct {
+	Col       int32
+	AccountID int32
+	Part      int32
+	Opening   decimal.Decimal
+	Movement  decimal.Decimal
+	ThisYear  decimal.Decimal
+	Closing   decimal.Decimal
+}
+
+// Adds up whole periods for several columns at once, so that all of them see one state of the ledger.
+// Each dimension set belongs to one part: that of its value in split_values, or 0. every_set says that
+// nothing limits or splits it. only_movement leaves out earlier periods when no row needs them.
+func (q *Queries) ReadStatement(ctx context.Context, arg ReadStatementParams) ([]ReadStatementRow, error) {
+	rows, err := q.db.Query(ctx, readStatement,
+		arg.SplitParts,
+		arg.SplitValues,
+		arg.EverySet,
+		arg.Everything,
+		arg.Reach,
+		arg.Dimensions,
+		arg.Chosen,
+		arg.Without,
+		arg.FromDays,
+		arg.YearDays,
+		arg.CompanyID,
+		arg.AccountIds,
+		arg.ToDays,
+		arg.OnlyMovement,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadStatementRow
+	for rows.Next() {
+		var i ReadStatementRow
+		if err := rows.Scan(
+			&i.Col,
+			&i.AccountID,
+			&i.Part,
+			&i.Opening,
+			&i.Movement,
+			&i.ThisYear,
+			&i.Closing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readSubLedger = `-- name: ReadSubLedger :many
 WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE ($1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])))
-    AND ($3::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($3::int[])))
+    AND ($3::int = 0 OR $3::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($4::int[])))
+    AND ($5::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $5::int))
 ), lines AS (
   SELECT e.tenant_id, e.company_id, e.batch_id, e.line_no, e.account_id, e.posting_date, e.period_id, e.dimension_set_id, e.note, e.amount, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic, e.account_is_group, e.sub_account_id FROM gl_entries e
-  WHERE e.company_id = $4 AND e.sub_account_id = $5::int AND e.posting_date <= $6::date
+  WHERE e.company_id = $6 AND e.sub_account_id = $7::int AND e.posting_date <= $8::date
     AND e.dimension_set_id IN (SELECT dimension_set_id FROM sets)
 ), sums AS (
-  SELECT coalesce(sum(debit) FILTER (WHERE posting_date < $7::date), 0) AS opening_debit,
-    coalesce(sum(credit) FILTER (WHERE posting_date < $7::date), 0) AS opening_credit,
-    coalesce(sum(debit) FILTER (WHERE (posting_date, batch_id, line_no) <= ($8::date, $9::bigint, $10::int)), 0) AS page_debit,
-    coalesce(sum(credit) FILTER (WHERE (posting_date, batch_id, line_no) <= ($8::date, $9::bigint, $10::int)), 0) AS page_credit,
+  SELECT coalesce(sum(debit) FILTER (WHERE posting_date < $9::date), 0) AS opening_debit,
+    coalesce(sum(credit) FILTER (WHERE posting_date < $9::date), 0) AS opening_credit,
+    coalesce(sum(debit) FILTER (WHERE (posting_date, batch_id, line_no) <= ($10::date, $11::bigint, $12::int)), 0) AS page_debit,
+    coalesce(sum(credit) FILTER (WHERE (posting_date, batch_id, line_no) <= ($10::date, $11::bigint, $12::int)), 0) AS page_credit,
     coalesce(sum(debit), 0) AS closing_debit, coalesce(sum(credit), 0) AS closing_credit
   FROM lines
 ), page AS (
-  SELECT tenant_id, company_id, batch_id, line_no, account_id, posting_date, period_id, dimension_set_id, note, amount, debit, credit, txn_currency, txn_amount, account_amount, is_automatic, account_is_group, sub_account_id FROM lines WHERE (posting_date, batch_id, line_no) > ($8::date, $9::bigint, $10::int)
-  ORDER BY posting_date, batch_id, line_no LIMIT $11
+  SELECT tenant_id, company_id, batch_id, line_no, account_id, posting_date, period_id, dimension_set_id, note, amount, debit, credit, txn_currency, txn_amount, account_amount, is_automatic, account_is_group, sub_account_id FROM lines WHERE (posting_date, batch_id, line_no) > ($10::date, $11::bigint, $12::int)
+  ORDER BY posting_date, batch_id, line_no LIMIT $13
 )
 SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS opening_credit, s.page_debit::numeric AS page_debit,
   s.page_credit::numeric AS page_credit, s.closing_debit::numeric AS closing_debit, s.closing_credit::numeric AS closing_credit,
@@ -1979,7 +2383,9 @@ ORDER BY e.posting_date, e.batch_id, e.line_no
 type ReadSubLedgerParams struct {
 	Everything   bool
 	Reach        []int32
+	Dimensions   int32
 	Chosen       []int32
+	Without      int32
 	CompanyID    int32
 	SubAccountID int32
 	ToDay        pgtype.Date
@@ -2019,7 +2425,9 @@ func (q *Queries) ReadSubLedger(ctx context.Context, arg ReadSubLedgerParams) ([
 	rows, err := q.db.Query(ctx, readSubLedger,
 		arg.Everything,
 		arg.Reach,
+		arg.Dimensions,
 		arg.Chosen,
+		arg.Without,
 		arg.CompanyID,
 		arg.SubAccountID,
 		arg.ToDay,
@@ -2081,6 +2489,32 @@ type RemoveYearParams struct {
 func (q *Queries) RemoveYear(ctx context.Context, arg RemoveYearParams) error {
 	_, err := q.db.Exec(ctx, removeYear, arg.CompanyID, arg.YearID)
 	return err
+}
+
+const renameReport = `-- name: RenameReport :exec
+UPDATE reports SET name = $1 WHERE report_id = $2
+`
+
+type RenameReportParams struct {
+	Name     string
+	ReportID int32
+}
+
+func (q *Queries) RenameReport(ctx context.Context, arg RenameReportParams) error {
+	_, err := q.db.Exec(ctx, renameReport, arg.Name, arg.ReportID)
+	return err
+}
+
+const retireReport = `-- name: RetireReport :execrows
+UPDATE report_versions SET status = 'retired' WHERE report_id = $1 AND status = 'active'
+`
+
+func (q *Queries) RetireReport(ctx context.Context, reportID int32) (int64, error) {
+	result, err := q.db.Exec(ctx, retireReport, reportID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const reverseJournal = `-- name: ReverseJournal :one
@@ -2404,6 +2838,32 @@ func (q *Queries) UpdatePostingGroup(ctx context.Context, arg UpdatePostingGroup
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateReportDraft = `-- name: UpdateReportDraft :one
+UPDATE report_versions SET layout = $1, revision = revision + 1, saved_by = $2::int, saved_at = now()
+WHERE report_id = $3 AND version = $4 AND status = 'draft' AND revision = $5 RETURNING revision
+`
+
+type UpdateReportDraftParams struct {
+	Layout   []byte
+	UserID   int32
+	ReportID int32
+	Version  int32
+	Revision int32
+}
+
+func (q *Queries) UpdateReportDraft(ctx context.Context, arg UpdateReportDraftParams) (int32, error) {
+	row := q.db.QueryRow(ctx, updateReportDraft,
+		arg.Layout,
+		arg.UserID,
+		arg.ReportID,
+		arg.Version,
+		arg.Revision,
+	)
+	var revision int32
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const updateSubAccount = `-- name: UpdateSubAccount :execrows

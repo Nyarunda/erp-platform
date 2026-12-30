@@ -189,6 +189,10 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 
 	"GET /api/companies/1/trial-balance": false, "GET /api/companies/1/ledger": false,
 
+	"GET /api/reports": false, "POST /api/reports": false, "GET /api/reports/1": false, "PUT /api/reports/1": false,
+	"POST /api/reports/1/use": false, "POST /api/reports/1/retire": false, "DELETE /api/reports/1/draft": false,
+	"GET /api/companies/1/statement": false,
+
 	"GET /api/approval-setup": false, "POST /api/approval-flows": false, "PUT /api/approval-flows/1": false, "DELETE /api/approval-flows/1": false,
 	"PUT /api/approval-order": false, "PUT /api/approval-managers": false, "POST /api/approvals/1/approvers": false,
 }
@@ -206,7 +210,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "subaccounts.go", "approvals.go"} {
+	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "reports.go", "subaccounts.go", "approvals.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

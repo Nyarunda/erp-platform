@@ -29,6 +29,7 @@ func New(db Database, users *access.Service, pages fs.FS) http.Handler {
 	a.approvalRoutes(mux)
 	a.journalRoutes(mux)
 	a.ledgerRoutes(mux)
+	a.reportRoutes(mux)
 	a.subAccountRoutes(mux)
 	mux.HandleFunc("GET /api/health", health(db))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
