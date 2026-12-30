@@ -118,7 +118,7 @@ flowchart LR
 - **Short cuts are setup:** small purchases may start at the invoice. The rule says which categories must have an order.
 - **Returns:** a return reverses the receipt at its original cost and creates a supplier credit.
 - **Duplicates:** the same supplier invoice number is refused.
-- **Foreign currency:** stock keeps the rate of the receipt day. A different rate on the invoice day goes to exchange gain or loss, not to inventory.
+- **Foreign currency:** stock keeps the rate of the receipt day, or of the payment day for a part paid in advance. A different rate on the invoice day goes to exchange gain or loss, not to inventory.
 - **Services:** recording receipt is a choice for each category. Without it, the cost posts with the invoice and the commitment is released then.
 
 ## Fixed assets and depreciation
@@ -157,7 +157,7 @@ Moving an asset to another branch or department moves its cost and accumulated d
 
 ## Payables and receivables
 
-Both use the open items in the finance design. They differ in direction, not in structure.
+Both use the open items in the finance design. They differ in direction, not in structure. Matching, advances, discounts, withholding, payment runs and bad debts are in the [finance processes design](../finance/processes.md).
 
 | Part | Payables | Receivables |
 | --- | --- | --- |

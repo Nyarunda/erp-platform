@@ -337,13 +337,13 @@ Read these as evidence for the approach, not as a capacity promise:
 
 ## Open decisions
 
-Each has a recommendation that the design above already assumes. Decided on 30 December 2026: the core ERP comes first, and industry apps follow in the order clients need them. The other core modules are in the [core modules design](../core/design.md).
+Each has a recommendation that the design above already assumes. Decided on 30 December 2026: the core ERP comes first, and industry apps follow in the order clients need them. The other core modules are in the [core modules design](../core/design.md). Tax, bank, payments, currency and period-end runs are in the [finance processes design](processes.md).
 
 | Decision | Recommendation | Why |
 | --- | --- | --- |
 | Tenant isolation | Shared tables with row security; a separate database for clients who need one | Same schema for cloud and on-premises |
 | Database | PostgreSQL | Row security and exact snapshots are built in; the prototype uses both |
-| Currency in the first release | All three amounts stored from day one; revaluation can follow | Adding amounts later means rewriting history |
+| Currency in the first release | All three amounts stored from day one; revaluation is in the first release | Adding amounts later means rewriting history |
 | Consolidation in the first release | Tables now, consolidation run second | Single-company statements come first |
 | Accounting standard and regulator formats | Start with a general layout; add country and standard layouts as setup when the first client is known | The shared core does not depend on it |
 

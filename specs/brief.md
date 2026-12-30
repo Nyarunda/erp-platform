@@ -40,12 +40,14 @@ A client is set up, not programmed: companies, accounts, dimensions, posting rul
 13. Keep an asset register and post depreciation each month.
 14. Show who owes us and whom we owe, by age, on any date.
 15. Check spending against the budget before it is committed, not only afterwards.
-16. Add an industry as an app that sends documents to the core, without changing the core.
+16. Handle tax from the document to the filed return, match bank statements, and restate foreign currency.
+17. Move a new client in from their old system, with proof that the balances agree.
+18. Add an industry as an app that sends documents to the core, without changing the core.
 
 ## Limits
 
 - **First release:** the core ERP described above. SACCO, insurance, school and other apps follow, in the order clients need them.
-- **Not in the first release:** payroll, manufacturing, sales orders and price lists, and consolidation runs. The tables allow for consolidation from the start.
+- **Not in the first release:** payroll, manufacturing, sales orders and price lists, trade between own companies, and consolidation runs. The tables allow for consolidation from the start.
 - **Accounting standard:** reports start with a general layout. IFRS and country layouts are added as setup.
 - **Security:** clients include financial institutions, so the system must withstand fast automated attacks.
 

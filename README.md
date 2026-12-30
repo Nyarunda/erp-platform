@@ -10,6 +10,7 @@ One ERP platform for many kinds of business. The core covers finance, items, inv
 | [specs/tech-design.md](specs/tech-design.md) | How it will be built, and the decisions so far |
 | [specs/roadmap.md](specs/roadmap.md) | What comes next, in order |
 | [docs/finance/design.md](docs/finance/design.md) | Full finance and reporting design |
+| [docs/finance/processes.md](docs/finance/processes.md) | Every finance process, compared with Business Central and ERPNext |
 | [docs/core/design.md](docs/core/design.md) | Items, inventory, procurement, assets, payables, receivables and budgets |
 | [AGENTS.md](AGENTS.md) | Rules for everyone who changes this repository |
 | [docs/source](docs/source) | The first two finance documents, kept unchanged |

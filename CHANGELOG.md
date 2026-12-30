@@ -4,6 +4,7 @@ Newest first. One entry for each merged change: what changed for users, then wha
 
 ## 30 December 2026
 
+- Checked 42 finance processes against Business Central and ERPNext, and designed the ones that were missing: tax returns, withholding, bank matching, revaluation, deferrals, collections, opening balances and more. Nothing to deploy.
 - The first release is now the core ERP: finance, items, inventory, procurement, fixed assets, payables, receivables and budgets. Industry apps come later, chosen by client. Nothing to deploy.
 - The application stack is now Go, Vue and Tailwind CSS, replacing the proposed Python, Django and React. Nothing to deploy.
 - First project documents: brief, technical design, roadmap, working rules and the finance design. Nothing to deploy.

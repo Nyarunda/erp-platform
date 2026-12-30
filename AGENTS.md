@@ -17,6 +17,7 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 | [specs/tech-design.md](specs/tech-design.md) | How it is solved, with decisions and reasons |
 | [specs/roadmap.md](specs/roadmap.md) | Ordered work with done criteria |
 | [docs/finance/design.md](docs/finance/design.md) | Read before any finance change |
+| [docs/finance/processes.md](docs/finance/processes.md) | Read before any change to tax, payments, bank, currency, collections or period-end runs |
 | [docs/core/design.md](docs/core/design.md) | Read before any change to items, inventory, procurement, assets, payables, receivables or budgets |
 
 ## Git
@@ -37,6 +38,8 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 8. Account choice, tax, statement layout and country rules are setup. Do not write them into code, and do not copy the posting service for a country or client.
 9. Stock never goes negative, and a late cost is a new entry. Never recalculate posted stock movements.
 10. A year is closed and reopened only through its functions, with a logged reason.
+11. Period-end work uses the one run pattern: preview, post once, reverse as a whole.
+12. Matching, tax returns and bank matching add link rows. They never change the entry they point to.
 
 ## Security rules
 

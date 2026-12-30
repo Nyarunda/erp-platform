@@ -1,6 +1,6 @@
 # Technical design
 
-The full designs are in [finance](../docs/finance/design.md), with test results, and [core modules](../docs/core/design.md). This page holds the decisions that every feature must follow.
+The full designs are in [finance](../docs/finance/design.md), with test results, [finance processes](../docs/finance/processes.md) and [core modules](../docs/core/design.md). This page holds the decisions that every feature must follow.
 
 ## Shape
 
@@ -31,7 +31,8 @@ Modules and apps call the finance engine through its interfaces and never write 
 | --- | --- |
 | Post | Checks and writes one balanced batch; a repeated request posts once |
 | Reverse | Posts the opposite batch and frees what the original settled |
-| Settle | Applies receipts and payments to open items |
+| Settle | Matches receipts, payments, credits and advances to open items, and unmatches them |
+| Run | Previews, posts and reverses a period-end run |
 | Check budget | Checks the available amount and reserves it in one step |
 | Periods | Opens, closes and reopens periods and years |
 | Report | Runs a report definition for a company, period and breakdown |
@@ -52,6 +53,9 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Goods received | Posted at once against goods received not invoiced | Stock and debts are right before the invoice arrives | Recommended |
 | Depreciation | Main book posts, other books report; one run with a preview | Tax and accounting lives can differ | Recommended |
 | Budget control | Requests reserve and orders commit, under a lock | Overspending is stopped before the order | Recommended |
+| Period-end work | One run pattern for depreciation, deferrals, allocations, revaluation and provisions | Each run posts once and reverses as a whole | Recommended |
+| Currency revaluation | Restates each open item, no reversal next period | Every document shows its current value | Recommended, rules simulated |
+| Matching and tax returns | Link rows; the entries never change | Filed returns and matched items can be proved later | Recommended |
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Recommended |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
@@ -107,4 +111,4 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 ## Not designed in detail yet
 
-Posting policy format, tax, bank matching, revaluation, approval steps, access roles, app installation and client-server deployment. Each gets its own feature spec.
+Posting policy format, approval steps, country tax rules, bank file formats, access roles, app installation and client-server deployment. Each gets its own feature spec.

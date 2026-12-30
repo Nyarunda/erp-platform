@@ -8,6 +8,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | --- | --- |
 | Finance and reporting design, revision 2 | Owner's review of the recommended decisions |
 | Core modules design | Owner's review of the [decisions to confirm](../docs/core/design.md#decisions-to-confirm) |
+| Finance processes check, 42 processes | Owner's review of the [decisions to confirm](../docs/finance/processes.md#decisions-to-confirm) |
 | Core ERP first, industry apps by client | Nothing |
 | Application stack: Go, Vue and Tailwind CSS | Libraries are proven in item 1 |
 
@@ -19,20 +20,25 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | 2 | Tenants, companies, sign-in and access | Everything belongs to a tenant, and Go has no ready-made accounts or permissions | Users sign in with a second factor, roles limit what they can do, and a user of one tenant cannot see another's data, shown by tests |
 | 3 | Accounts, categories and dimensions | Posting needs them | A finance administrator sets up accounts and a branch tree on screen |
 | 4 | Fiscal years and periods | Posting checks the period | Years open from any month, and periods close in order |
-| 5 | Posting service and journals | The heart of the system | A journal posts, reverses and refuses every invalid case in the design |
+| 5 | Posting service and journals | The heart of the system | A journal posts, reverses, repeats and refuses every invalid case in the design |
 | 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |
-| 9 | Payables and receivables | Procurement ends in a supplier invoice, so this comes first | Service invoices, payments and advances post, and aged balances equal the control account on any date |
-| 10 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
-| 11 | Inventory | Procurement needs somewhere to receive goods | Stock is received, issued, transferred and counted, and its value equals the ledger |
-| 12 | Procurement | Joins items, stock and payables | A request becomes an order, receipt, matched invoice and payment |
-| 13 | Fixed assets and depreciation | Assets are bought through procurement | A bought asset is depreciated each month and sold, and the register equals the ledger |
-| 14 | Budgets and spending control | Needs actual costs and orders to compare | An order above the available budget is stopped, and one report shows budget, actual, commitments and available |
-| 15 | Bank matching and tax return | Needed before a client goes live | Both agree with the ledger |
-| 16 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
+| 9 | Invoices and open items | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
+| 10 | Payments and matching | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people |
+| 11 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
+| 12 | Inventory | Procurement needs somewhere to receive goods | Stock is received, issued, transferred and counted, and its value equals the ledger |
+| 13 | Procurement | Joins items, stock and payables | A request becomes an order, receipt, matched invoice and payment |
+| 14 | Period-end runs, with fixed assets first | One pattern serves depreciation and every later run | A bought asset is depreciated each month and sold, and the register equals the ledger |
+| 15 | Budgets and spending control | Needs actual costs and orders to compare | An order above the available budget is stopped, and one report shows budget, actual, commitments and available |
+| 16 | Bank matching | Needed before a client goes live | A statement is imported and matched, and the difference is nil |
+| 17 | Tax return and settlement | Needed before a client goes live | A filed return equals the tax accounts and never changes |
+| 18 | Accruals, deferrals, allocations and currency | The remaining period-end runs | Each run previews, posts once and reverses as a whole |
+| 19 | Collections and bad debts | Keeps receivables at their real value | Reminders go out, and the provision equals the aged table |
+| 20 | Year end and issued reports | Completes the accounting cycle | A year closes, reopens with a reason, and issued reports stay unchanged |
+| 21 | Opening balances | The last step before the first client | A client's old balances load, and the opening clearing account ends at nil |
 
-The setup screens for each area are part of its feature. Items 1 to 16 together are the first release.
+The setup screens for each area are part of its feature. Items 1 to 21 together are the first release.
 
 ## Later
 
@@ -40,7 +46,8 @@ The setup screens for each area are part of its feature. Items 1 to 16 together 
 - Sales quotations, orders and price lists
 - First in, first out stock value
 - Group consolidation with eliminations and minority shares
-- Currency revaluation
+- Trade between own companies
+- Cash forecast, staff expense claims, asset maintenance, and electronic invoicing by country
 - IFRS 18 and country statement layouts
 - Scheduled reports by email
 - Client-server installer
@@ -50,5 +57,5 @@ The setup screens for each area are part of its feature. Items 1 to 16 together 
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |
 | Tenant isolation | Shared tables with row security | Item 2 |
-| Stock value method | Weighted average, no negative stock | Item 11 |
+| Stock value method | Weighted average, no negative stock | Item 12 |
 | Countries and accounting standard | General layout first, then the first client's | Item 8 for tax |
