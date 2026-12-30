@@ -63,11 +63,7 @@ const choices = computed(() => accounts.value.filter((a) => !a.group && !a.contr
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-<<<<<<< HEAD
-  const [a, d, y, r, b, t, s] = await Promise.all([
-=======
-  const [a, d, c, y, r, b, t] = await Promise.all([
->>>>>>> origin/main
+  const [a, d, c, y, r, b, t, s] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<Combination[]>('GET', 'dimension-combinations'),

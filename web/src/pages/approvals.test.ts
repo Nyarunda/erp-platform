@@ -163,6 +163,7 @@ function journals(drafts: Draft[]) {
     'GET companies/5/journal-batches': { body: [{ id: 4, name: 'January' }] },
     'GET companies/5/journal-templates': { body: [] },
     'GET companies/5/journal-approval': { body: { on: true } },
+    'GET dimension-combinations': { body: [] },
   })
 }
 
