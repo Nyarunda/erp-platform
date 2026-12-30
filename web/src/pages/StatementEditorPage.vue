@@ -26,6 +26,8 @@ const proof = ref({ left: '', right: '' })
 const opened = ref<number>()
 const removing = ref(false)
 let keys = 0
+/** The server refuses more. Its limits are in internal/finance/reports.go. */
+const most = { rows: 300, columns: 12 }
 
 const layout = computed(() => ({
   rows: rows.value.map(({ key: _, ...r }) => r),
@@ -153,11 +155,11 @@ async function removeDraft() {
           <ReportRowForm v-if="opened === r.key" v-model="rows[i]!" class="my-3 border-t border-border pt-4" :categories="categories" />
         </li>
       </ol>
-      <button v-if="mayChange" type="button" class="button-plain button-small mt-3" @click="addRow"><Plus class="size-4" aria-hidden="true" />Add row</button>
-      <p v-if="mayChange" class="hint">A new row goes under the row that is open, or else at the end.</p>
+      <button v-if="mayChange" type="button" class="button-plain button-small mt-3" :disabled="rows.length >= most.rows" @click="addRow"><Plus class="size-4" aria-hidden="true" />Add row</button>
+      <p v-if="mayChange" class="hint">A new row goes under the row that is open, or else at the end. A statement has up to {{ most.rows }} rows.</p>
 
       <h2 class="section-title mt-8">Columns</h2>
-      <p class="hint">Without a name, a column shows its dates.</p>
+      <p class="hint">Without a name, a column shows its dates. A statement has up to {{ most.columns }} columns.</p>
       <ol class="card mt-3 divide-y divide-border p-0!">
         <li v-for="(c, i) in columns" :key="c.key" class="flex flex-wrap items-end gap-3 p-4">
           <label class="label min-w-52 flex-[2]">
@@ -180,7 +182,7 @@ async function removeDraft() {
           </span>
         </li>
       </ol>
-      <button v-if="mayChange" type="button" class="button-plain button-small mt-3" :disabled="columns.length >= 12" @click="addColumn"><Plus class="size-4" aria-hidden="true" />Add column</button>
+      <button v-if="mayChange" type="button" class="button-plain button-small mt-3" :disabled="columns.length >= most.columns" @click="addColumn"><Plus class="size-4" aria-hidden="true" />Add column</button>
 
       <h2 class="section-title mt-8">Proof</h2>
       <p class="hint max-w-2xl">Two calculations that must always give the same amount, such as total assets, and total liabilities and equity. The system uses them to find a total that leaves out a row.</p>

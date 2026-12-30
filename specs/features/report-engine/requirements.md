@@ -34,7 +34,7 @@ The ledger is right, but nobody can hand a balance sheet to a bank or a board. F
     | Earlier years, not closed | Everything before the fiscal year began |
 
     Movement leaves out the batches that close a year. The others include them, so that both results become nil when the year is closed.
-12. A row can turn the sign, show each category as its own line, be hidden, be left out while it is nil, or be a **memo row**, which does not count in the check of accounts.
+12. A row can turn the sign, show each category as its own line, be hidden, be left out while it is nil, or be a **memo row**, which does not count in the check of accounts. A statement has up to 300 rows and 12 columns, so that a mistake cannot make one that never finishes.
 13. **Formulas** take row codes, numbers, + − × ÷ and brackets only. Dividing by zero gives a blank, and so does everything that uses a blank. A column is calculated after the rows.
 14. **A statement cannot be put into use while an account is missing, counted twice, or does not belong.** The answer names the accounts. Every statement also has a **proof**: two formulas that must always be equal, such as total assets, and total liabilities and equity. The system tests it before use, so a total that leaves out a row is found.
 15. A category or account that is added later can make a statement incomplete. It then names the accounts instead of showing figures that are wrong.
