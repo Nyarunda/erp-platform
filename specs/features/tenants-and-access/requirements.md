@@ -55,11 +55,14 @@ All four apply to the whole organisation, so a role that holds one is given for 
 - Limits on posting, payments and exports: they come with those features
 - HTTPS setup and hosting: the installer feature
 
+## Decided
+
+The owner chose shared tables with row security on 30 December 2026. A client who needs an own database gets a separate copy of the system with the same tables.
+
 ## Open questions
 
 | Question | Default if nobody answers |
 | --- | --- |
-| Shared tables with row security, or a database for each client? | Shared tables, as the technical design recommends. The same tables work for a client with an own database |
 | Must every user have a second factor? | Yes |
 | How do users get their link without email? | The administrator copies it and sends it in their own way |
 | Are the times right: 30 minutes, 12 hours, 72 hours, 15 minutes? | Yes. They are fixed for all organisations for now |

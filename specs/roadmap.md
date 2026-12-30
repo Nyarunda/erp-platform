@@ -11,6 +11,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Finance processes check, 42 processes | Owner's review of the [decisions to confirm](../docs/finance/processes.md#decisions-to-confirm) |
 | Core ERP first, industry apps by client | Nothing |
 | Application stack: Go, Vue and Tailwind CSS | Nothing |
+| Tenant isolation: shared tables with row security, decided by the owner on 30 December 2026 | Nothing |
 | Item 1, [project foundation](features/project-foundation/requirements.md) | The two [user scripts](features/project-foundation/user-tests.json) |
 | Item 2, [tenants, companies, sign-in and access](features/tenants-and-access/requirements.md) | The four [user scripts](features/tenants-and-access/user-tests.json), and the [open questions](features/tenants-and-access/requirements.md#open-questions) |
 
@@ -56,6 +57,5 @@ The setup screens for each area are part of its feature. Items 1 to 21 together 
 
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |
-| Tenant isolation | Shared tables with row security, as built in item 2 | Item 3 |
 | Stock value method | Weighted average, no negative stock | Item 12 |
 | Countries and accounting standard | General layout first, then the first client's | Item 8 for tax |

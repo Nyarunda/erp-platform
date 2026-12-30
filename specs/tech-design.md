@@ -42,7 +42,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Decision | Choice | Why | Status |
 | --- | --- | --- | --- |
 | Database | PostgreSQL | Row security and exact snapshots are built in | Recommended, prototyped |
-| Tenant isolation | Shared tables with row security; own database for clients who need it | One schema for cloud and client servers | Recommended, prototyped |
+| Tenant isolation | Shared tables with row security; own database for clients who need it | One schema for cloud and client servers | Decided 30 December 2026 |
 | Ledger | Entries are never edited; reversal is recorded on the new batch | Clean audit trail | Decided |
 | Period balances | Stored, in the same transaction as the ledger | Statements took under 0.1 seconds instead of up to 6 on 5 million lines | Recommended, prototyped |
 | Busy accounts | Each balance may be spread over up to four rows | Users posting to one bank account wait less | Recommended, prototyped |
