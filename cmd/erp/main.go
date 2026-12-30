@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nyarunda/erp-platform/db"
+	"github.com/nyarunda/erp-platform/internal/access"
 	"github.com/nyarunda/erp-platform/internal/config"
 	"github.com/nyarunda/erp-platform/internal/database"
 	"github.com/nyarunda/erp-platform/internal/server"
@@ -20,8 +21,13 @@ import (
 )
 
 const usage = `Usage:
-  erp migrate   update the database
-  erp serve     start the server`
+  erp migrate          update the database
+  erp serve            start the server
+  erp new-key          make a value for ERP_SECRET_KEY
+  erp create-tenant    add an organisation and print a link for its administrator
+  erp reset-sign-in    print a new link for a user, when no administrator can
+
+Add -h after a command to see its settings.`
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
@@ -34,10 +40,22 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		return errors.New(usage)
 	}
-	switch args[0] {
+	command, args := args[0], args[1:]
+	switch command {
+	case "create-tenant":
+		return createTenant(ctx, args)
+	case "reset-sign-in":
+		return resetSignIn(ctx, args)
+	}
+	if len(args) != 0 {
+		return errors.New(usage)
+	}
+	switch command {
+	case "new-key":
+		return newKey()
 	case "migrate":
 		return migrate(ctx)
 	case "serve":
@@ -65,15 +83,23 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	key, err := config.SecretKey()
+	if err != nil {
+		return err
+	}
 	data, err := database.Open(ctx, url)
 	if err != nil {
 		return err
 	}
 	defer data.Close()
+	users, err := access.New(data, key)
+	if err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Addr:              config.Address(),
-		Handler:           server.New(data, web.Pages()),
+		Handler:           server.New(data, users, web.Pages()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

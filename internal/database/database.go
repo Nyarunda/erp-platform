@@ -33,6 +33,16 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	return &DB{pool: pool}, nil
 }
 
+// OpenAsOwner connects as the owner role, for commands on the server only. Row security still
+// applies, because it is forced on the owner.
+func OpenAsOwner(ctx context.Context, url string) (*DB, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("connect to the database: %w", err)
+	}
+	return &DB{pool: pool}, nil
+}
+
 // Close closes all connections.
 func (d *DB) Close() { d.pool.Close() }
 
@@ -52,6 +62,34 @@ func (d *DB) InTenant(ctx context.Context, tenantID int32, work func(pgx.Tx) err
 		}
 		return work(tx)
 	})
+}
+
+// TenantByCode finds the tenant that a person signs in to, or returns 0.
+func (d *DB) TenantByCode(ctx context.Context, code string) (int32, error) {
+	var id int32
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_code', $1, true)", code); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT tenant_id FROM tenants WHERE code = $1", code).Scan(&id)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find the tenant: %w", err)
+	}
+	return id, nil
+}
+
+// NewTenantID reserves the number of a new tenant. Only the owner role may do this.
+func (d *DB) NewTenantID(ctx context.Context) (int32, error) {
+	var id int32
+	err := d.pool.QueryRow(ctx, "SELECT nextval(pg_get_serial_sequence('public.tenants', 'tenant_id'))::int").Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("reserve a tenant number: %w", err)
+	}
+	return id, nil
 }
 
 func checkRole(ctx context.Context, pool *pgxpool.Pool) error {

@@ -1,42 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { useHealth, type State } from '../stores/health'
+import { useSession } from '../stores/session'
 
-const health = useHealth()
-onMounted(health.check)
-
-const labels: Record<State, { text: string; style: string }> = {
-  checking: { text: 'Checking', style: 'bg-slate-100 text-slate-700' },
-  working: { text: 'Working', style: 'bg-emerald-100 text-emerald-800' },
-  unavailable: { text: 'Not available', style: 'bg-red-100 text-red-800' },
-  unknown: { text: 'Not known', style: 'bg-amber-100 text-amber-900' },
-}
-const parts = computed(() => [
-  { name: 'Server', ...labels[health.server] },
-  { name: 'Database', ...labels[health.database] },
-])
+const session = useSession()
 </script>
 
 <template>
-  <h1 class="text-2xl font-semibold">System status</h1>
-  <p class="mt-2 text-slate-600">Shows whether the parts of the system are working.</p>
-
-  <dl
-    class="mt-6 max-w-md divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white"
-    aria-live="polite"
-  >
-    <div v-for="part in parts" :key="part.name" class="flex items-center justify-between px-4 py-3">
-      <dt>{{ part.name }}</dt>
-      <dd class="rounded-full px-3 py-1 text-sm font-medium" :class="part.style">{{ part.text }}</dd>
-    </div>
-  </dl>
-
-  <button
-    type="button"
-    class="mt-6 rounded-md bg-teal-700 px-4 py-2 font-medium text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-60"
-    :disabled="health.server === 'checking'"
-    @click="health.check"
-  >
-    Check again
-  </button>
+  <template v-if="session.me">
+    <h1 class="text-2xl font-semibold">Welcome, {{ session.me.name }}</h1>
+    <h2 class="mt-8 text-lg font-semibold">Your companies</h2>
+    <ul v-if="session.me.companies.length" class="card mt-3 divide-y divide-slate-100 py-1! sm:py-2!">
+      <li v-for="c in session.me.companies" :key="c.id" class="flex justify-between gap-4 py-3">
+        <span>{{ c.name }}</span>
+        <span class="text-slate-600">{{ c.code }}, {{ c.currency }}</span>
+      </li>
+    </ul>
+    <p v-else class="mt-3 text-slate-600">
+      <template v-if="session.can('companies.manage')">
+        There are no companies yet. <RouterLink to="/companies" class="text-teal-700 underline">Add the first one</RouterLink>
+      </template>
+      <template v-else>You have no companies yet. Ask your administrator for access.</template>
+    </p>
+  </template>
 </template>

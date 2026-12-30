@@ -17,3 +17,15 @@ sql:
           - db_type: pg_catalog.numeric
             nullable: true
             go_type: github.com/shopspring/decimal.NullDecimal
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/access/queries.sql
+    gen:
+      go:
+        package: accessdb
+        out: internal/access/accessdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: pg_catalog.interval
+            go_type: time.Duration
