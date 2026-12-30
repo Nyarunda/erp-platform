@@ -31,6 +31,7 @@
 
 - **The proof is tested with invented amounts** that balance as real postings do. When both sides are equal for them, they are equal for all.
 - **The server calculates everything.** The browser writes the amounts, also into the workbook.
+- **Rounding never changes an amount of accounts.** The ledger has 4 decimals, and a figure keeps all 4. Only a calculation can have more, such as a division. It is calculated with 12 decimals and rounded once, at the end. The browser only decides whether to show cents.
 
 ## Slices
 
@@ -67,3 +68,4 @@ A balance sheet adds up every period since the company began, so it gets slower 
 - **A cost that moves no cash**, such as depreciation. Its balance sheet category shows it when that has the class Operating. Otherwise a copy uses memo rows and formulas. A test does this.
 - **Closing a year (item 20)** posts batches that Movement leaves out, but the ledger page shows. Item 20 must mark or leave out those lines when a figure is opened.
 - **A calculated number can grow without end** through rows that multiply each other. Such a result becomes blank.
+- **The program may change more of a definition than it needs to.** The database protects the rows, columns and status of a version that was in use, but not the kind of a statement or its standard mark. No page or address changes these. The next migration for reports should grant updates by column, as `00009_approvals.sql` does.

@@ -233,7 +233,7 @@ The four standard statements follow your account categories by themselves. To ha
 - **Do not count this row** is for a row that repeats accounts of another row, such as a cost without a payment that you add back in the cash flow.
 - **Versions:** a change to a statement in use makes a new draft, and the old one stays in use until you put the draft into use. Older versions stay under **Versions**.
 
-All companies share the setup, so a statement must fit the accounts of each of them.
+All companies share the setup, so a statement must fit the accounts of each of them. A statement has up to 300 rows and 12 columns.
 
 ## Trial balance
 

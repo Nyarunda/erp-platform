@@ -219,6 +219,10 @@ test('changes a statement, and puts it into use when it is complete', async () =
   answers['GET categories'] = { body: categories }
   const page = await open('/statement-setup/7?version=2')
   expect(page.text()).toContain('it becomes a new draft')
+  const addColumn = () => page.findAll('button').find((b) => b.text() === 'Add column')!
+  for (let n = 1; n < 12; n++) await addColumn().trigger('click')
+  expect(addColumn().attributes('disabled')).toBeDefined() // the server refuses a thirteenth
+  for (let n = 12; n > 1; n--) await press(page, `Remove column ${n}`)
   await press(page, 'Change Interest')
   await press(page, 'Add row')
   await page.get('main [name=label]').setValue('Fees')
