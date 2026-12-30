@@ -39,6 +39,8 @@ const (
 	PostJournals       Permission = "journals.post"
 	PostAdjustments    Permission = "journals.adjust"
 	ManagePostingRules Permission = "posting.manage"
+
+	SeeLedger Permission = "ledger.view"
 )
 
 // permissions lists every permission, whether it can be limited to one company or to one
@@ -62,6 +64,7 @@ var permissions = map[Permission]struct {
 	PostAdjustments: {perCompany: true, perValue: true,
 		includes: []Permission{PostJournals, SeeJournals, SeeAccounts, SeePeriods}},
 	ManagePostingRules: {perCompany: true, includes: []Permission{SeeAccounts}},
+	SeeLedger:          {perCompany: true, perValue: true, includes: []Permission{SeeAccounts, SeePeriods}},
 }
 
 // Place is where a permission counts: in one company or in all, and for one dimension value with

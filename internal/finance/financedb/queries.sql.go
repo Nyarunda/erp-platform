@@ -1187,6 +1187,75 @@ func (q *Queries) ListPeriods(ctx context.Context, companyID int32) ([]ListPerio
 	return items, nil
 }
 
+const listTrialBalance = `-- name: ListTrialBalance :many
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id FROM dimension_sets d
+  WHERE ($1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])))
+    AND ($3::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($3::int[])))
+)
+SELECT b.account_id,
+  coalesce(sum(b.debit - b.credit) FILTER (WHERE p.ends < $4::date), 0)::numeric AS opening,
+  coalesce(sum(b.debit) FILTER (WHERE p.ends >= $4::date), 0)::numeric AS debit,
+  coalesce(sum(b.credit) FILTER (WHERE p.ends >= $4::date), 0)::numeric AS credit
+FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
+WHERE b.company_id = $5 AND p.ends <= $6::date AND ($7::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+GROUP BY b.account_id
+`
+
+type ListTrialBalanceParams struct {
+	Everything bool
+	Reach      []int32
+	Chosen     []int32
+	FromDay    pgtype.Date
+	CompanyID  int32
+	ToDay      pgtype.Date
+	EverySet   bool
+}
+
+type ListTrialBalanceRow struct {
+	AccountID int32
+	Opening   decimal.Decimal
+	Debit     decimal.Decimal
+	Credit    decimal.Decimal
+}
+
+// Adds up whole periods. chosen limits it to dimension values, and reach is what the user may see.
+// every_set says that neither of them limits anything, and then the list of sets is not needed.
+func (q *Queries) ListTrialBalance(ctx context.Context, arg ListTrialBalanceParams) ([]ListTrialBalanceRow, error) {
+	rows, err := q.db.Query(ctx, listTrialBalance,
+		arg.Everything,
+		arg.Reach,
+		arg.Chosen,
+		arg.FromDay,
+		arg.CompanyID,
+		arg.ToDay,
+		arg.EverySet,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrialBalanceRow
+	for rows.Next() {
+		var i ListTrialBalanceRow
+		if err := rows.Scan(
+			&i.AccountID,
+			&i.Opening,
+			&i.Debit,
+			&i.Credit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listValues = `-- name: ListValues :many
 SELECT value_id, dimension_id, code, name, parent_id, is_group, is_active FROM dimension_values ORDER BY code
 `
@@ -1345,6 +1414,160 @@ func (q *Queries) PostJournal(ctx context.Context, arg PostJournalParams) (int64
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const readLedger = `-- name: ReadLedger :many
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id FROM dimension_sets d
+  WHERE ($1::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])))
+    AND ($3::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($3::int[])))
+), points AS MATERIALIZED (
+  -- Each sum takes what comes before its point. starts is the first day of the period that has the point.
+  SELECT x.point, x.day, x.batch_id, x.line_no, (SELECT p.starts FROM periods p WHERE p.company_id = $4 AND x.day BETWEEN p.starts AND p.ends) AS starts
+  FROM (SELECT 'opening' AS point, $5::date AS day, 0::bigint AS batch_id, 0::int AS line_no
+        UNION ALL SELECT 'page', $6::date, $7::bigint, $8::int
+        UNION ALL SELECT 'closing', $9::date + 1, 0, 0) x
+), parts AS (
+  -- Whole periods come from the balances, and the period of the point itself from the entries. A sum
+  -- for each point makes the database read only the entries of that one period.
+  SELECT t.point, whole.debit + own.debit AS debit, whole.credit + own.credit AS credit
+  FROM points t CROSS JOIN LATERAL (
+    SELECT coalesce(sum(b.debit), 0) AS debit, coalesce(sum(b.credit), 0) AS credit
+    FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
+    WHERE b.company_id = $4 AND p.ends < t.day AND b.account_id = ANY ($10::int[])
+      AND ($11::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+  ) whole CROSS JOIN LATERAL (
+    SELECT coalesce(sum(e.debit), 0) AS debit, coalesce(sum(e.credit), 0) AS credit
+    FROM gl_entries e
+    WHERE e.company_id = $4 AND e.account_id = ANY ($10::int[]) AND e.posting_date BETWEEN t.starts AND t.day
+      AND (e.posting_date, e.batch_id, e.line_no) <= (t.day, t.batch_id, t.line_no)
+      AND ($11::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+  ) own
+), sums AS (
+  SELECT sum(debit) FILTER (WHERE point = 'opening') AS opening_debit, sum(credit) FILTER (WHERE point = 'opening') AS opening_credit,
+    sum(debit) FILTER (WHERE point = 'page') AS page_debit, sum(credit) FILTER (WHERE point = 'page') AS page_credit,
+    sum(debit) FILTER (WHERE point = 'closing') AS closing_debit, sum(credit) FILTER (WHERE point = 'closing') AS closing_credit
+  FROM parts
+), page AS (
+  -- The first lines of each account come in order from the index, so nothing has to sort them all.
+  SELECT l.tenant_id, l.company_id, l.batch_id, l.line_no, l.account_id, l.posting_date, l.period_id, l.dimension_set_id, l.note, l.amount, l.debit, l.credit, l.txn_currency, l.txn_amount, l.account_amount, l.is_automatic, l.account_is_group FROM unnest($10::int[]) a (id) CROSS JOIN LATERAL (
+    SELECT e.tenant_id, e.company_id, e.batch_id, e.line_no, e.account_id, e.posting_date, e.period_id, e.dimension_set_id, e.note, e.amount, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic, e.account_is_group FROM gl_entries e
+    WHERE e.company_id = $4 AND e.account_id = a.id AND e.posting_date BETWEEN $6::date AND $9::date
+      AND (e.posting_date, e.batch_id, e.line_no) > ($6::date, $7::bigint, $8::int)
+      AND ($11::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+    ORDER BY e.posting_date, e.batch_id, e.line_no LIMIT $12
+  ) l
+  ORDER BY l.posting_date, l.batch_id, l.line_no LIMIT $12
+)
+SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS opening_credit, s.page_debit::numeric AS page_debit,
+  s.page_credit::numeric AS page_credit, s.closing_debit::numeric AS closing_debit, s.closing_credit::numeric AS closing_credit,
+  coalesce(e.batch_id, 0)::bigint AS batch_id, coalesce(e.line_no, 0)::int AS line_no, coalesce(to_char(e.posting_date, 'YYYY-MM-DD'), '')::text AS day,
+  coalesce(e.account_id, 0)::int AS account_id, coalesce(e.note, '')::text AS note, coalesce(e.debit, 0)::numeric AS debit, coalesce(e.credit, 0)::numeric AS credit,
+  coalesce(e.txn_currency, '')::text AS currency, coalesce(e.txn_amount, 0)::numeric AS currency_amount,
+  coalesce(b.source_type, '')::text AS source_type, coalesce(b.source_id, '')::text AS source_id, coalesce(b.reference, '')::text AS reference,
+  coalesce(b.description, '')::text AS description,
+  ARRAY(SELECT v.value_id FROM dimension_set_entries v
+        WHERE v.tenant_id = e.tenant_id AND v.dimension_set_id = e.dimension_set_id ORDER BY v.dimension_id)::int[] AS value_ids
+FROM sums s LEFT JOIN page e ON true
+LEFT JOIN gl_batches b ON b.tenant_id = e.tenant_id AND b.company_id = e.company_id AND b.batch_id = e.batch_id
+ORDER BY e.posting_date, e.batch_id, e.line_no
+`
+
+type ReadLedgerParams struct {
+	Everything bool
+	Reach      []int32
+	Chosen     []int32
+	CompanyID  int32
+	FromDay    pgtype.Date
+	AfterDay   pgtype.Date
+	AfterBatch int64
+	AfterLine  int32
+	ToDay      pgtype.Date
+	AccountIds []int32
+	EverySet   bool
+	MaxRows    int32
+}
+
+type ReadLedgerRow struct {
+	OpeningDebit   decimal.Decimal
+	OpeningCredit  decimal.Decimal
+	PageDebit      decimal.Decimal
+	PageCredit     decimal.Decimal
+	ClosingDebit   decimal.Decimal
+	ClosingCredit  decimal.Decimal
+	BatchID        int64
+	LineNo         int32
+	Day            string
+	AccountID      int32
+	Note           string
+	Debit          decimal.Decimal
+	Credit         decimal.Decimal
+	Currency       string
+	CurrencyAmount decimal.Decimal
+	SourceType     string
+	SourceID       string
+	Reference      string
+	Description    string
+	ValueIds       []int32
+}
+
+// The lines after a given one, with the sums before the range, before those lines and up to the end.
+// One statement sees one state of the ledger, so the lines always lead from one balance to the next.
+// Without lines there is one row, which has only the sums.
+func (q *Queries) ReadLedger(ctx context.Context, arg ReadLedgerParams) ([]ReadLedgerRow, error) {
+	rows, err := q.db.Query(ctx, readLedger,
+		arg.Everything,
+		arg.Reach,
+		arg.Chosen,
+		arg.CompanyID,
+		arg.FromDay,
+		arg.AfterDay,
+		arg.AfterBatch,
+		arg.AfterLine,
+		arg.ToDay,
+		arg.AccountIds,
+		arg.EverySet,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadLedgerRow
+	for rows.Next() {
+		var i ReadLedgerRow
+		if err := rows.Scan(
+			&i.OpeningDebit,
+			&i.OpeningCredit,
+			&i.PageDebit,
+			&i.PageCredit,
+			&i.ClosingDebit,
+			&i.ClosingCredit,
+			&i.BatchID,
+			&i.LineNo,
+			&i.Day,
+			&i.AccountID,
+			&i.Note,
+			&i.Debit,
+			&i.Credit,
+			&i.Currency,
+			&i.CurrencyAmount,
+			&i.SourceType,
+			&i.SourceID,
+			&i.Reference,
+			&i.Description,
+			&i.ValueIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const removeYear = `-- name: RemoveYear :exec

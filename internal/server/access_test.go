@@ -179,6 +179,8 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"PUT /api/companies/1/journal-batches/1": false, "DELETE /api/companies/1/journal-batches/1": false,
 	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
 	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
+
+	"GET /api/companies/1/trial-balance": false, "GET /api/companies/1/ledger": false,
 }
 
 // open is every address that works without a session.
@@ -186,7 +188,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go", "journals.go"} {
+	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
