@@ -1,9 +1,10 @@
-import type { Account, Dimension, DimensionRule, JournalLine } from './api'
+import type { Account, Dimension, DimensionRule, JournalLine, SubAccounts } from './api'
 import { emptyLine, ruleFor, toUnits } from './journals'
+import { ledgerAccountOf, ledgerType, whyNot } from './subAccounts'
 import type { Row } from './workbook'
 
 export const maxLines = 500
-const fields = { account: 'accountId', note: 'note', debit: 'debit', credit: 'credit', 'currency amount': 'currencyAmount' } as const
+const fields = { type: 'type', account: 'accountId', note: 'note', debit: 'debit', credit: 'credit', 'currency amount': 'currencyAmount' } as const
 
 export interface Loaded {
   lines: JournalLine[]
@@ -16,7 +17,7 @@ export interface Loaded {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** Turns the rows of a sheet into journal lines. The first row that is not empty has the headings. */
-export function linesFrom(rows: Row[], accounts: Account[], dimensions: Dimension[], rules: DimensionRule[]): Loaded {
+export function linesFrom(rows: Row[], accounts: Account[], dimensions: Dimension[], rules: DimensionRule[], subs: SubAccounts): Loaded {
   const [top, ...rest] = rows.filter((r) => r.cells.some(Boolean))
   const out: Loaded = { lines: [], problems: [], unused: [] }
   const columns = (top?.cells ?? []).map((heading) => ({
@@ -36,16 +37,25 @@ export function linesFrom(rows: Row[], accounts: Account[], dimensions: Dimensio
   for (const { number, cells } of rest) {
     const line = emptyLine()
     const wrong = (text: string) => out.problems.push(`Row ${number}: ${text}`)
+    const typed = cells[columns.findIndex((c) => c.field === 'type')] ?? ''
+    const type = [ledgerType, ...subs.types].find((t) => !typed || same(t.name, typed) || (t.code && same(t.code, typed)))
+    if (type) line.type = type.code
+    else wrong(`there is no type ${typed}. Use ${[ledgerType, ...subs.types].map((t) => t.name).join(', ')}.`)
     const given: { dimension: Dimension; id: number }[] = []
     for (const [i, { field, dimension }] of columns.entries()) {
       const text = cells[i] ?? ''
-      if (!text) continue
-      if (field === 'accountId') {
+      if (!text || field === 'type') continue
+      if (field === 'accountId' && line.type) {
+        const found = subs.accounts.find((a) => a.type === line.type && (same(a.code, text) || same(`${a.code} ${a.name}`, text)))
+        if (!found) wrong(`there is no ${type!.name.toLowerCase()} ${text}.`)
+        else if (!found.active) wrong(`${found.code} ${found.name} is switched off, so a journal cannot use it.`)
+        else line.accountId = found.id
+      } else if (field === 'accountId') {
+        if (!type) continue // the type is the problem
         const found = accounts.find((a) => same(a.code, text) || same(`${a.code} ${a.name}`, text))
         if (!found) wrong(`there is no account ${text}.`)
-        else if (found.group || found.control || !found.active) {
-          wrong(`${found.code} ${found.name} is ${found.group ? 'a group' : found.control ? 'a control account' : 'switched off'}, so a journal cannot use it.`)
-        } else line.accountId = found.id
+        else if (whyNot(found, subs)) wrong(`${found.code} ${found.name} is ${whyNot(found, subs)}, so a journal cannot use it${found.keptFor ? ' as a G/L account' : ''}.`)
+        else line.accountId = found.id
       } else if (field === 'note') {
         if (text.length > 200) wrong('the note is longer than 200 characters.')
         line.note = text.replace(/\s+/g, ' ')
@@ -63,7 +73,7 @@ export function linesFrom(rows: Row[], accounts: Account[], dimensions: Dimensio
     if (!cells[columns.findIndex((c) => c.field === 'accountId')]) wrong('there is no account.')
     if (!!line.debit === !!line.credit && !out.problems.some((p) => p.startsWith(`Row ${number}:`))) wrong('enter either a debit or a credit.')
     for (const { dimension, id } of given) {
-      if (line.accountId && ruleFor(rules, accounts, line.accountId, dimension.id)?.rule === 'blocked') wrong(`this account takes no ${dimension.name}.`)
+      if (line.accountId && ruleFor(rules, accounts, ledgerAccountOf(line, accounts, subs)?.id ?? 0, dimension.id)?.rule === 'blocked') wrong(`this account takes no ${dimension.name}.`)
       line.valueIds.push(id)
     }
     out.lines.push(line)

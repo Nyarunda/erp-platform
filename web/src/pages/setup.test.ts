@@ -9,7 +9,7 @@ const categories: Category[] = [
   { ...category, id: 1, code: 'ASSETS', name: 'Assets', kind: 'asset' },
   { ...category, id: 2, code: 'DEBTS', name: 'Debts', kind: 'liability' },
 ]
-const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false }
+const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false, keptFor: '' }
 const accounts: Account[] = [
   { ...account, id: 11, code: '1000', name: 'Current assets', group: true },
   { ...account, id: 12, code: '1010', name: 'Main bank', parentId: 11, type: 'bank', currency: 'USD' },
@@ -143,7 +143,7 @@ test('a limited user sees the pages without the buttons', async () => {
   answers['GET categories'] = { body: categories }
   answers['GET companies/5/accounts'] = { body: accounts }
   const page = await open('/dimensions')
-  expect(page.findAll('nav a').map((a) => a.text())).toEqual(['Home', 'Approvals', 'Substitutes', 'Accounts', 'Categories', 'Dimensions', 'Finance setup'])
+  expect(page.findAll('nav a').map((a) => a.text())).toEqual(['Home', 'Approvals', 'Substitutes', 'Customers', 'Suppliers', 'Bank accounts', 'Accounts', 'Categories', 'Dimensions', 'Finance setup'])
   for (const name of ['Dimensions', 'Categories', 'Accounts']) {
     await page.findAll('nav a').find((a) => a.text() === name)!.trigger('click')
     await flushPromises()

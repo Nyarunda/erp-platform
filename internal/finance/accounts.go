@@ -122,6 +122,8 @@ type Account struct {
 	Currency   *string `json:"currency"` // empty: the company's
 	Active     bool    `json:"active"`
 	Control    bool    `json:"control"` // follows from the type; ignored when saving
+	// KeptFor is the type that every line must name, such as customer, when a group uses this account.
+	KeptFor string `json:"keptFor"`
 }
 
 var accountTypes = []string{"general", "bank", "cash", "receivable", "payable", "inventory",
@@ -135,7 +137,7 @@ func Accounts(s *access.Session, companyID int32) ([]Account, error) {
 	}
 	list := []Account{}
 	for _, a := range rows {
-		list = append(list, Account{a.AccountID, a.Code, a.Name, a.ParentID, a.IsGroup, a.CategoryID, a.AccountType, a.Currency, a.IsActive, a.IsControl})
+		list = append(list, Account{a.AccountID, a.Code, a.Name, a.ParentID, a.IsGroup, a.CategoryID, a.AccountType, a.Currency, a.IsActive, a.IsControl, a.KeptFor})
 	}
 	return list, nil
 }
@@ -192,6 +194,7 @@ func saveAccount(s *access.Session, companyID, id int32, a Account) error {
 			"accounts_parent":                        "Only a group can hold other accounts, and all of them must be of the same kind, such as asset.",
 			"accounts_type":                          "This account type does not fit the kind of the category. A receivable account, for example, needs an asset category.",
 			"accounts_posted":                        "This account has posted entries, so its category, type, currency and group setting cannot change.",
+			"posting_groups_account":                 "A group of customers, suppliers or bank accounts uses this account, so its type cannot change.",
 			"accounts_group":                         "A group has no type or currency of its own and cannot be switched off.",
 		})
 	}

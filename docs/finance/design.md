@@ -194,7 +194,7 @@ gl_batches (
 gl_entries (
   tenant_id, company_id, batch_id, line_no,
   account_id, posting_date, period_id, dimension_set_id,
-  party_id,             -- member, student, supplier...
+  sub_account_id,       -- customer, supplier, bank account, savings account, loan...
   amount,               -- company currency, debit positive
   debit, credit,        -- calculated from amount
   txn_currency, txn_amount, account_amount
@@ -244,7 +244,7 @@ statistical_entries (tenant_id, company_id, posting_date, measure,
 
 ### What may be a dimension
 
-Use a dimension for something with a limited list that people compare: branch, product, fund, class, property. Use `party_id` and a subledger for individual members, students, policies and tenants. In the test data, adding 20,000 members as a dimension raised balance rows from 129,600 to 4,989,319, against 5,000,000 ledger lines.
+Use a dimension for something with a limited list that people compare: branch, product, fund, class, property. Use a sub-account on the ledger line for individual members, students, policies and tenants. In the test data, adding 20,000 members as a dimension raised balance rows from 129,600 to 4,989,319, against 5,000,000 ledger lines.
 
 ### Posting policies
 

@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { call, type Account, type Dimension, type DimensionRule, type JournalTemplate, type PostingRules } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
+import PostingGroups from '../components/PostingGroups.vue'
 import RowActions from '../components/RowActions.vue'
 import { plain, ruleWords, shown } from '../journals'
 import { useSession } from '../stores/session'
@@ -40,7 +41,7 @@ const otherPages = [
 const mayChange = computed(() => may('posting.manage'))
 
 const clearingAccounts = computed(() =>
-  accounts.value.filter((a) => !a.group && !a.control && a.active && (!a.currency || a.currency === company.value?.currency)))
+  accounts.value.filter((a) => !a.group && !a.control && !a.keptFor && a.active && (!a.currency || a.currency === company.value?.currency)))
 const needsValue = (rule: string) => rule === 'default' || rule === 'within'
 const valuesFor = (r: DimensionRule) => inOrder(dimensions.value.find((d) => d.id === r.dimensionId)?.values ?? [])
 const accountName = (id: number | null) => {
@@ -176,6 +177,8 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
         </div>
       </fieldset>
     </form>
+
+    <PostingGroups v-if="companyId !== undefined" :key="companyId" :company-id="companyId" :accounts="accounts" :may-change="mayChange" />
 
     <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
       <div>

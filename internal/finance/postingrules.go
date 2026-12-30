@@ -151,8 +151,8 @@ func ChangePostingSettings(s *access.Session, companyID int32, in ChangedSetting
 
 func checkClearingAccount(names names, id int32) error {
 	a, ok := names.accounts[id]
-	if !ok || a.Group || a.Control || !a.Active || (a.Currency != nil && *a.Currency != names.company.Currency) {
-		return access.Refuse(access.Invalid, "Choose a clearing account that is switched on, is in the company's currency, and is not a group or control account.")
+	if !ok || a.Group || a.Control || a.KeptFor != "" || !a.Active || (a.Currency != nil && *a.Currency != names.company.Currency) {
+		return access.Refuse(access.Invalid, "Choose a clearing account that is switched on, is in the company's currency, and is not a group or control account. It cannot be one that is kept for customers, suppliers or bank accounts.")
 	}
 	return nil
 }

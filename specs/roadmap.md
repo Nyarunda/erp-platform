@@ -22,6 +22,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | [Dimension order and combinations](features/dimension-combinations/requirements.md), asked for by the owner on 30 December 2026 | The two [user scripts](features/dimension-combinations/user-tests.json), and the [open question](features/dimension-combinations/requirements.md#open-questions) |
 | [Journals from Excel, vouchers and more checks](features/journal-files-and-checks/requirements.md), asked for by the owner | The three [user scripts](features/journal-files-and-checks/user-tests.json) |
 | Item 5a, [approvals, substitutes and notifications](features/approvals/requirements.md), asked for by the owner on 30 December 2026. Journals use it first | The four [user scripts](features/approvals/user-tests.json), and the [open questions](features/approvals/requirements.md#open-questions) |
+| [Account types on journal lines](features/account-types/requirements.md): customers, suppliers and bank accounts, asked for by the owner on 30 December 2026. Taken forward from items 9 and 16 | The three [user scripts](features/account-types/user-tests.json), and the [open question](features/account-types/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order
@@ -30,7 +31,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | --- | --- | --- | --- |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |
-| 9 | Invoices and open items | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
+| 9 | Invoices and open items, on the customers and suppliers that exist already | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
 | 10 | Payments and matching | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people through the approval engine |
 | 11 | Items, categories and units | Shared by inventory, procurement and assets | One item list serves buying, selling, stock and assets |
 | 12 | Inventory | Procurement needs somewhere to receive goods | Stock is received, issued, transferred and counted, and its value equals the ledger |

@@ -2,10 +2,10 @@ import { strToU8, zipSync } from 'fflate'
 import { expect, test } from 'vitest'
 import type { Account, Dimension, DimensionRule } from './api'
 import { linesFrom } from './journalLines'
-import { branches } from './testing'
+import { branches, subs } from './testing'
 import { readWorkbook } from './workbook'
 
-const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false }
+const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false, keptFor: '' }
 const accounts: Account[] = [
   { ...account, id: 1, code: '1010', name: 'Main bank', type: 'bank' },
   { ...account, id: 3, code: '1100', name: 'Customers', control: true },
@@ -15,7 +15,7 @@ const accounts: Account[] = [
 ]
 const dimensions = [{ id: 3, code: 'BRANCH', name: 'Branch', companyIds: [5], values: branches }] as unknown as Dimension[]
 const read = (rows: string[][], rules: DimensionRule[] = []) =>
-  linesFrom(rows.map((cells, i) => ({ number: i + 1, cells })), accounts, dimensions, rules)
+  linesFrom(rows.map((cells, i) => ({ number: i + 1, cells })), accounts, dimensions, rules, subs)
 
 /** A workbook in the form that Excel writes, with the sheet under a name of its own. */
 function workbook(rows: string, shared = '', parts: Record<string, string> = {}) {
@@ -61,7 +61,7 @@ test('turns rows into lines', () => {
   ])
   expect(got.problems).toEqual([])
   expect(got.unused).toEqual(['Cost code'])
-  const line = { note: '', debit: '', credit: '', currencyAmount: '' }
+  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '' }
   expect(got.lines).toEqual([
     { ...line, accountId: 6, note: 'Shop 1', debit: '1,250.50', valueIds: [32] },
     { ...line, accountId: 1, credit: '1250.5', valueIds: [33] },
@@ -92,4 +92,22 @@ test('names every problem with its row', () => {
   expect(read([[...head, 'debit'], ['6100', '1']]).problems[0]).toContain('same heading')
   expect(read([head]).problems[0]).toContain('no lines')
   expect(read([head, ...Array.from({ length: 501 }, () => ['6100', '1'])]).problems[0]).toContain('up to 500')
+})
+
+test('finds each account in its own type', () => {
+  const kept = accounts.map((a) => (a.id === 3 ? { ...a, keptFor: 'customer' } : a))
+  const from = (rows: string[][], rules: DimensionRule[] = []) =>
+    linesFrom([['Type', 'Account', 'Debit', 'Credit', 'Branch'], ...rows].map((cells, i) => ({ number: i + 1, cells })), kept, dimensions, rules, subs)
+  const good = from([['customer', 'c1', '5', ''], ['Bank account', 'USD1 City Bank 001', '', '5'], ['', '6100', '1', ''], ['G/L account', '6100', '', '1']])
+  expect(good.problems).toEqual([])
+  expect(good.lines.map((l) => [l.type, l.accountId])).toEqual([['customer', 6], ['bank', 8], ['', 6], ['', 6]])
+  // Account 3 is the ledger account of the customers, so its rules count for them.
+  const blocked: DimensionRule = { id: 1, accountId: 3, dimensionId: 3, rule: 'blocked', valueId: null }
+  expect(from([['Customer', '6100', '1', ''], ['Customer', 'C2', '1', ''], ['', '1100', '1', ''], ['Member', 'C1', '1', ''], ['Customer', 'C1', '1', '', 'NBO']], [blocked]).problems).toEqual([
+    'Row 2: there is no customer 6100.',
+    'Row 3: C2 Juma Traders is switched off, so a journal cannot use it.',
+    'Row 4: 1100 Customers is kept for each customer, so a journal cannot use it as a G/L account.',
+    'Row 5: there is no type Member. Use G/L account, Customer, Supplier, Bank account.',
+    'Row 6: this account takes no Branch.',
+  ])
 })

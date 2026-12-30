@@ -111,7 +111,10 @@ async function reverse(j: Journal) {
         <tbody>
           <tr v-for="e in journal.entries" :key="e.line">
             <td class="text-muted-foreground">{{ e.line }}</td>
-            <td>{{ e.account }} <span v-if="e.automatic" class="badge ml-1.5">Added automatically</span></td>
+            <td>
+              <template v-if="e.sub">{{ e.sub.typeName }} <span class="font-medium">{{ e.sub.code }} {{ e.sub.name }}</span><span class="block text-xs text-muted-foreground">{{ e.account }}</span></template>
+              <template v-else>{{ e.account }}</template> <span v-if="e.automatic" class="badge ml-1.5">Added automatically</span>
+            </td>
             <td>{{ e.note }}</td>
             <td v-for="d in dimensions" :key="d">{{ valueOf(e, d) }}</td>
             <td v-for="side in ['debit', 'credit'] as const" :key="side" class="text-right whitespace-nowrap">

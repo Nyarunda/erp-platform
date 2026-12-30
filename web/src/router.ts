@@ -1,4 +1,4 @@
-import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, UserRoundCheck, Users } from '@lucide/vue'
+import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Landmark, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, Store, Truck, UserRoundCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
@@ -22,6 +22,7 @@ import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import StatusPage from './pages/StatusPage.vue'
+import SubAccountsPage from './pages/SubAccountsPage.vue'
 import SubstitutesPage from './pages/SubstitutesPage.vue'
 import TrialBalancePage from './pages/TrialBalancePage.vue'
 import UsersPage from './pages/UsersPage.vue'
@@ -60,6 +61,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/journals/:id(\\d+)', component: JournalPage, meta: { permission: 'journals.view' } },
   { path: '/trial-balance', component: TrialBalancePage, meta: { menu: 'Trial balance', group: 'Finance', icon: Scale, permission: 'ledger.view' } },
   { path: '/ledger', component: LedgerPage, meta: { menu: 'Ledger', group: 'Finance', icon: BookOpen, permission: 'ledger.view' } },
+  { path: '/customers', component: SubAccountsPage, props: { type: 'customer' }, meta: { menu: 'Customers', group: 'Finance', icon: Store, permission: 'accounts.view' } },
+  { path: '/suppliers', component: SubAccountsPage, props: { type: 'supplier' }, meta: { menu: 'Suppliers', group: 'Finance', icon: Truck, permission: 'accounts.view' } },
+  { path: '/bank-accounts', component: SubAccountsPage, props: { type: 'bank' }, meta: { menu: 'Bank accounts', group: 'Finance', icon: Landmark, permission: 'accounts.view' } },
   { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', group: 'Finance', icon: ListTree, permission: 'accounts.view' } },
   { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', group: 'Finance', icon: ChartNoAxesGantt, permission: 'accounts.view' } },
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },

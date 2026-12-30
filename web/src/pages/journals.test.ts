@@ -4,9 +4,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { Account, DimensionRule, Entry, Journal, PostingRules } from '../api'
 import { dayName, money, plain, ruleFor, shown, toUnits } from '../journals'
 import { router } from '../router'
-import { answers, branches, me, open, press, sent, type Page } from '../testing'
+import { answers, branches, me, open, press, sent, subs, type Page } from '../testing'
 
-const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false }
+const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false, keptFor: '' }
 const accounts: Account[] = [
   { ...account, id: 1, code: '1010', name: 'Main bank', type: 'bank' },
   { ...account, id: 2, code: '1020', name: 'Dollar bank', type: 'bank', currency: 'USD' },
@@ -19,7 +19,7 @@ const noRules: PostingRules = { balancing: null, journalLimit: null, todayIn: nu
 const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
 const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
 
-const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }] }
+const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', sub: null, note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }] }
 const journal: Journal = {
   id: 9, number: 'JV-00001', date: '2026-01-31', adjustment: false, reference: 'R1', description: 'Rent', total: '1250.5', complete: true,
   postedAt: '2026-01-31T09:00:00Z', postedBy: 'Asha', reverses: null, reversedBy: null,
@@ -100,7 +100,7 @@ test('posts a journal once it balances', async () => {
   expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
   expect(postButton(page).attributes('disabled')).toBeUndefined()
   await submit(page)
-  const line = { note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] }
+  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] }
   expect(lastSent()).toEqual({
     address: 'POST companies/5/journals',
     body: {
@@ -241,7 +241,7 @@ const activity = { id: 4, code: 'ACTIVITY', name: 'Activity', column: 2, company
 const project = { id: 6, code: 'PROJECT', name: 'Project', column: null, companyIds: [5], values: [{ id: 61, dimensionId: 6, code: 'P1', name: 'Pier', parentId: null, group: false, active: true }] }
 const branch = { id: 3, code: 'BRANCH', name: 'Branch', column: 1, companyIds: [5], values: branches }
 
-const heads = (page: Page) => page.findAll('thead th').map((h) => h.text()).slice(3, -3)
+const heads = (page: Page) => page.findAll('thead th').map((h) => h.text()).slice(4, -3)
 
 test('shows other dimensions when asked', async () => {
   answers['GET dimensions'] = { body: [branch, activity, project] }
@@ -446,4 +446,43 @@ test('refuses dates after today in the chosen time zone', async () => {
   await page.get('[name=time-zone]').setValue('Africa/Nairobi')
   await submit(page)
   expect(lastSent()?.body).toMatchObject({ todayIn: 'Africa/Nairobi' })
+})
+
+test('a line can name a customer or a bank account', async () => {
+  const kept = accounts.map((a) => ({ ...a, keptFor: { 2: 'bank', 3: 'customer' }[a.id] ?? '' }))
+  Object.assign(answers, {
+    'GET companies/5/accounts': { body: kept },
+    'GET companies/5/sub-accounts': { body: subs },
+    'GET companies/5/posting-rules': { body: { ...noRules, rules: [rule(1, 3, 'default', 33)] } },
+    'POST companies/5/journals': { body: { id: 9, number: 'JV-00001' } },
+  })
+  const page = await rentJournal()
+  expect(page.findAll('#accounts- option').map((o) => o.attributes('value'))).toEqual(['1010 Main bank', '6100 Rent'])
+  expect(page.findAll('#accounts-customer option').map((o) => o.attributes('value'))).toEqual(['C1 Amina Stores'])
+  await field(page, 'Type of line 1').setValue('customer')
+  expect((field(page, 'Account of line 1').element as HTMLInputElement).value).toBe('')
+  expect(findings(page)).toContain('Line 1 is not finished')
+  await type(page, { 'Account of line 1': 'amina' })
+  expect((field(page, 'Branch of line 1').element as HTMLSelectElement).value).toBe('33') // by the rule of its ledger account
+  await field(page, 'Type of line 2').setValue('bank')
+  await type(page, { 'Account of line 2': 'usd1', 'Credit of line 2': '1000' })
+  expect(findings(page)).toContain('Line 2 is not finished')
+  await type(page, { 'USD amount of line 2': '8' }) // the account is kept in dollars
+  await submit(page)
+  expect(lastSent()?.body).toMatchObject({ lines: [{ type: 'customer', accountId: 6, debit: '1000.00', valueIds: [33] }, { type: 'bank', accountId: 8, credit: '1000.00', currencyAmount: '8.00' }] })
+})
+
+test('a posted line shows its customer', async () => {
+  const sub = { type: 'customer', typeName: 'Customer', id: 6, code: 'C1', name: 'Amina Stores' }
+  answers['GET companies/5/journals/9'] = { body: { ...journal, entries: [{ ...entry, accountId: 3, account: '1100 Customers', sub }] } }
+  expect((await open('/journals/9')).get('tbody').text()).toContain('Customer C1 Amina Stores1100 Customers')
+})
+
+test('a copy keeps the customer', async () => {
+  const sub = { type: 'customer', typeName: 'Customer', id: 6, code: 'C1', name: 'Amina Stores' }
+  answers['GET companies/5/journals/9'] = { body: { ...journal, entries: [{ ...entry, accountId: 3, account: '1100 Customers', sub }] } }
+  answers['GET companies/5/sub-accounts'] = { body: subs }
+  const copy = await open('/journals/new?copy=9')
+  expect((field(copy, 'Type of line 1').element as HTMLSelectElement).value).toBe('customer')
+  expect((field(copy, 'Account of line 1').element as HTMLInputElement).value).toBe('C1 Amina Stores')
 })

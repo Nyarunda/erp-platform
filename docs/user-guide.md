@@ -73,6 +73,20 @@ To change a closed month, press **Reopen** next to the latest closed one and giv
 
 If you chose the wrong first month, press **Remove year** and add it again. This works only for the last year, while none of its months is closed.
 
+## Customers, suppliers and bank accounts
+
+A journal line can name a customer, a supplier or a bank account. The line then posts to a ledger account, such as 1100 Trade debtors, and also counts in the balance of that customer.
+
+1. Open **Finance setup** and press **Add group** under **Groups of customers, suppliers and bank accounts**. Choose what the group is for, give it a name such as Shops, and choose its ledger account. Customers need a receivable account, suppliers a payable account, and bank accounts a bank or cash account.
+2. Open **Customers**, **Suppliers** or **Bank accounts**, and press **Add customer**, **Add supplier** or **Add bank account**. This needs the permission **Manage customers, suppliers and bank accounts**.
+3. The list shows each balance. Press it to see the lines behind it.
+
+From then on the ledger account of a group takes only lines that name a customer, supplier or bank account, so the two always agree. An account that already has lines of its own cannot be used for a group. Use a new ledger account, and move the balance with a journal.
+
+For a bank account in another currency, choose a ledger account in that currency for its group.
+
+One that has postings cannot be removed. Press **Change** and clear **Can be used on new lines** instead.
+
 ## Finance setup
 
 Open **Finance setup** and choose the company. Everything that steers its postings is here, with links to the other setup pages. A change counts from the next posting, and is recorded.
@@ -96,7 +110,7 @@ A journal records what no other page does, such as a correction.
 
 1. Open **Journals**, choose the company and press **New journal**.
 2. Choose the date and type what it is for.
-3. On each line, type part of the account's code or name and choose it. Type a debit or a credit. For an account in another currency, also type the amount in that currency.
+3. On each line, choose the **Type**: G/L account, Customer, Supplier or Bank account. Then type part of the account's code or name and choose it. Type a debit or a credit. For an account in another currency, also type the amount in that currency.
 4. Look at **Before you post**. It says what is still missing, and whether clearing lines will be added.
 5. Press **Post journal**. The journal gets its number, such as JV-00001.
 
@@ -109,7 +123,7 @@ A journal records what no other page does, such as a correction.
 
 ### Lines from Excel
 
-1. In Excel, put the headings in the first row: Account, Note, Debit, Credit, and a column for each dimension, such as Branch. For an account in another currency, add Currency amount.
+1. In Excel, put the headings in the first row: Account, Note, Debit, Credit, and a column for each dimension, such as Branch. For lines on a customer, supplier or bank account, add Type. An empty type means G/L account. For an account in another currency, add Currency amount.
 2. On **New journal**, press **Load from Excel** and choose the workbook. It must be an `.xlsx` file. Only its first sheet is read.
 3. If something does not fit, nothing is loaded, and the page names each row to correct.
 4. Look at the lines, then press **Save draft** or **Post journal**. Nothing is saved before that.
@@ -200,7 +214,7 @@ A long ledger shows 100 lines at a time. Press **Show the next lines** for more.
 
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who adds customers needs **Manage customers, suppliers and bank accounts**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 

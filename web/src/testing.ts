@@ -1,7 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, vi } from 'vitest'
-import type { Me, Value } from './api'
+import type { Me, SubAccounts, Value } from './api'
 import App from './App.vue'
 import { router } from './router'
 
@@ -13,7 +13,7 @@ export const sent: { address: string; body: unknown }[] = []
 
 const everything = [
   'accounts.manage', 'accounts.view', 'activity.view', 'approvals.manage', 'approvals.view', 'companies.manage', 'dimensions.manage',
-  'journals.adjust', 'journals.post', 'journals.view', 'ledger.view', 'periods.manage', 'periods.reopen', 'periods.view', 'posting.manage', 'roles.manage', 'users.manage',
+  'journals.adjust', 'journals.post', 'journals.view', 'ledger.view', 'periods.manage', 'periods.reopen', 'periods.view', 'posting.manage', 'roles.manage', 'subaccounts.manage', 'users.manage',
 ]
 export const me: Me = {
   organisation: 'Demo',
@@ -31,11 +31,32 @@ export const branches: Value[] = [
   { ...value, id: 33, code: 'NBO', name: 'Nairobi', parentId: null },
 ]
 
+export const noSubs: SubAccounts = {
+  types: [
+    { code: 'customer', name: 'Customer', plural: 'Customers', accountTypes: ['receivable'] },
+    { code: 'supplier', name: 'Supplier', plural: 'Suppliers', accountTypes: ['payable'] },
+    { code: 'bank', name: 'Bank account', plural: 'Bank accounts', accountTypes: ['bank', 'cash'] },
+  ],
+  groups: [],
+  accounts: [],
+}
+/** Shops post to account 3, and dollar accounts to account 2. */
+export const subs: SubAccounts = {
+  ...noSubs,
+  groups: [{ id: 1, type: 'customer', name: 'Shops', accountId: 3 }, { id: 2, type: 'bank', name: 'Dollars', accountId: 2 }],
+  accounts: [
+    { id: 6, type: 'customer', groupId: 1, code: 'C1', name: 'Amina Stores', active: true },
+    { id: 7, type: 'customer', groupId: 1, code: 'C2', name: 'Juma Traders', active: false },
+    { id: 8, type: 'bank', groupId: 2, code: 'USD1', name: 'City Bank 001', active: true },
+  ],
+}
+
 beforeEach(() => {
   localStorage.clear()
   sent.length = 0
   for (const address of Object.keys(answers)) delete answers[address]
   answers['GET me'] = { body: me }
+  answers['GET companies/5/sub-accounts'] = { body: noSubs }
   answers['GET notifications/unread'] = { body: { unread: 0 } }
   vi.stubGlobal(
     'fetch',

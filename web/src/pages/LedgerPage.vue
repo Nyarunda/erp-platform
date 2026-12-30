@@ -11,26 +11,32 @@ import { useLedgerView } from '../useLedgerView'
 const ledger = ref<Ledger>()
 /** What is typed. It counts after Show. */
 const form = ref<{ account: number; from: string; to: string; value: number | null }>()
-const { companies, companyId, company, may, busy, error, run, accounts, dimensions, from, to, accountId, valueId, address, choose, chooseCompany, read } =
+const { companies, companyId, company, may, busy, error, run, accounts, dimensions, from, to, accountId, valueId, subId, address, choose, chooseCompany, read } =
   useLedgerView('/ledger', async () => {
     ledger.value = undefined
     form.value = { account: accountId.value ?? 0, from: from.value, to: to.value, value: valueId.value }
-    if (accountId.value) ledger.value = await read<Ledger>('ledger', { account: String(accountId.value) })
+    if (accountId.value || subId.value) ledger.value = await read<Ledger>('ledger', asked())
+    if (ledger.value?.sub) form.value.account = ledger.value.sub.accountId
   })
 
+const asked = (): Record<string, string> => (subId.value ? { sub: String(subId.value) } : { account: String(accountId.value) })
 const account = computed(() => accounts.value.find((a) => a.id === accountId.value))
+/** Another account in the form leaves the customer that was shown. */
+const show = (f: NonNullable<typeof form.value>) =>
+  choose(subId.value && f.account === ledger.value?.sub?.accountId ? { ...f, account: null } : { ...f, sub: null })
 const readMore = () =>
   run(async () => {
-    const more = await read<Ledger>('ledger', { account: String(accountId.value), after: ledger.value!.next })
+    const more = await read<Ledger>('ledger', { ...asked(), after: ledger.value!.next })
     ledger.value = { ...more, lines: [...ledger.value!.lines, ...more.lines] }
   })
 </script>
 
 <template>
   <RouterLink class="link" :to="address('/trial-balance')">Trial balance</RouterLink>
-  <h1 class="page-title mt-3">Ledger<template v-if="account">: {{ account.code }} {{ account.name }}</template></h1>
+  <h1 class="page-title mt-3">Ledger<template v-if="ledger?.sub">: {{ ledger.sub.name }}</template><template v-else-if="account">: {{ account.code }} {{ account.name }}</template></h1>
+  <p v-if="ledger?.sub" class="mt-1">Only this {{ ledger.sub.typeName.toLowerCase() }}. <RouterLink class="link" :to="address('/ledger', { sub: null, account: ledger.sub.accountId })">Show the whole account</RouterLink></p>
   <p class="hint">Every line of an account, or of a group and everything in it, with the balance after each one.</p>
-  <form v-if="form" class="card mt-4 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.6fr_1fr_1fr_1.2fr_auto]" @submit.prevent="choose(form)">
+  <form v-if="form" class="card mt-4 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.6fr_1fr_1fr_1.2fr_auto]" @submit.prevent="show(form)">
     <label class="label">
       Company
       <select class="input" name="company" :value="companyId" :disabled="busy" @change="chooseCompany(Number(($event.target as HTMLSelectElement).value))">
@@ -49,7 +55,7 @@ const readMore = () =>
   </form>
   <p v-if="!companies.length" class="hint mt-6">Each company has its own books, and there are no companies yet.</p>
   <ErrorNote :text="error" />
-  <p v-if="form && !accountId && !busy" class="hint mt-6">Choose an account to see its lines.</p>
+  <p v-if="form && !accountId && !subId && !busy" class="hint mt-6">Choose an account to see its lines.</p>
 
   <template v-if="ledger">
     <p v-if="!ledger.complete" class="mt-4 rounded-lg border border-warning/20 bg-warning/10 px-4 py-3">
@@ -86,7 +92,7 @@ const readMore = () =>
               <template v-else>{{ l.document }}</template>
             </td>
             <td v-if="account?.group">{{ l.account }}</td>
-            <td>{{ l.description }}<span v-if="l.note || l.reference" class="block text-xs text-muted-foreground">{{ [l.note, l.reference].filter(Boolean).join(' · ') }}</span></td>
+            <td>{{ l.description }}<span v-if="l.sub || l.note || l.reference" class="block text-xs text-muted-foreground">{{ [l.sub, l.note, l.reference].filter(Boolean).join(' · ') }}</span></td>
             <td>{{ l.values.map((v) => v.name).join(', ') }}</td>
             <td v-for="side in ['debit', 'credit'] as const" :key="side" class="text-right whitespace-nowrap">
               {{ amountOrNothing(l[side]) }}

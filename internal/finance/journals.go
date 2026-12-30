@@ -34,6 +34,8 @@ type JournalText struct {
 
 // JournalLine has an amount in either Debit or Credit. Amounts are text, such as 1250.50.
 type JournalLine struct {
+	// Type is empty for a ledger account, or else what AccountID names, such as customer.
+	Type      string `json:"type"`
 	AccountID int32  `json:"accountId"`
 	Note      string `json:"note"`
 	Debit     string `json:"debit"`
@@ -92,6 +94,7 @@ type Entry struct {
 	Line      int32           `json:"line"`
 	AccountID int32           `json:"accountId"`
 	Account   string          `json:"account"`
+	Sub       *EntrySub       `json:"sub"` // the customer, supplier or other account behind it, if any
 	Note      string          `json:"note"`
 	Debit     decimal.Decimal `json:"debit"`
 	Credit    decimal.Decimal `json:"credit"`
@@ -100,6 +103,15 @@ type Entry struct {
 	CurrencyAmount decimal.Decimal `json:"currencyAmount"`
 	Automatic      bool            `json:"automatic"` // added to balance a branch
 	Values         []EntryValue    `json:"values"`
+}
+
+// EntrySub names the customer, supplier or other account of a posted line.
+type EntrySub struct {
+	Type     string `json:"type"` // such as customer
+	TypeName string `json:"typeName"`
+	ID       int32  `json:"id"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
 }
 
 // EntryValue is a dimension value of a posted line.
@@ -174,7 +186,7 @@ func entries(s *access.Session, companyID int32, batchID int64, p access.Permiss
 		if !everything && !slices.ContainsFunc(e.ValueIds, func(v int32) bool { return slices.Contains(reach, v) }) {
 			continue
 		}
-		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}}
+		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, entrySub(e), e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}}
 		for _, v := range values {
 			if slices.Contains(e.ValueIds, v.ValueID) {
 				entry.Values = append(entry.Values, EntryValue{v.ValueID, v.Dimension, v.ColumnNo, v.Code, v.Name})
@@ -183,6 +195,14 @@ func entries(s *access.Session, companyID int32, batchID int64, p access.Permiss
 		list = append(list, entry)
 	}
 	return list, nil
+}
+
+func entrySub(e financedb.ListEntriesRow) *EntrySub {
+	if e.SubAccountID == nil {
+		return nil
+	}
+	kind, _ := findSubType(e.SubType)
+	return &EntrySub{e.SubType, kind.Name, *e.SubAccountID, e.SubCode, e.SubName}
 }
 
 // PostJournal posts a journal and removes the draft it was made from.
@@ -410,16 +430,13 @@ func journalKey(key string) (string, error) {
 
 // postingLines writes the lines in the form that the posting service reads.
 func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]byte, error) {
-	accounts, err := Accounts(s, companyID)
+	accounts, err := lineAccounts(s, companyID, lines)
 	if err != nil {
 		return nil, err
 	}
-	currencies := map[int32]*string{}
-	for _, a := range accounts {
-		currencies[a.ID] = a.Currency
-	}
 	type line struct {
-		Account        int32   `json:"account"`
+		Account        int32   `json:"account,omitempty"`
+		SubAccount     int32   `json:"subAccount,omitempty"`
 		Amount         string  `json:"amount"`
 		Values         []int32 `json:"values"`
 		Note           string  `json:"note"`
@@ -439,8 +456,19 @@ func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]by
 			return nil, access.Refuse(access.Invalid, "Line %d: enter amounts as plain numbers, such as 1250.50.", i+1)
 		}
 		one := line{Account: l.AccountID, Amount: sign + amount, Values: append([]int32{}, l.ValueIDs...), Note: l.Note}
+		account, known := accounts[subKey{l.Type, l.AccountID}]
+		if l.Type != "" {
+			kind, ok := findSubType(l.Type)
+			if !ok {
+				return nil, errNoSubType
+			}
+			if !known {
+				return nil, access.Refuse(access.Invalid, "Line %d: choose a %s.", i+1, strings.ToLower(kind.Name))
+			}
+			one.Account, one.SubAccount = 0, l.AccountID
+		}
 		// Without this amount, the posting service refuses an account in another currency.
-		if own := currencies[l.AccountID]; own != nil && l.CurrencyAmount != "" {
+		if own := account.currency; own != nil && l.CurrencyAmount != "" {
 			other := sign + l.CurrencyAmount
 			one.Currency, one.CurrencyAmount = own, &other
 		}
@@ -466,6 +494,9 @@ func cleanJournal(j *JournalText) (err error) {
 		l := &j.Lines[i]
 		if l.Note, err = cleanText(l.Note, 200); err != nil {
 			return err
+		}
+		if _, ok := findSubType(l.Type); l.Type != "" && !ok {
+			return errNoSubType
 		}
 		if len(l.ValueIDs) > 100 {
 			return access.Refuse(access.Invalid, "Line %d has too many dimension values.", i+1)

@@ -16,8 +16,10 @@ WHERE category_id = @category_id;
 DELETE FROM account_categories WHERE category_id = @category_id RETURNING code, name;
 
 -- name: ListAccounts :many
-SELECT account_id, code, name, parent_id, is_group, category_id, account_type, currency, is_active, is_control
-FROM accounts WHERE company_id = @company_id ORDER BY code;
+SELECT account_id, code, name, parent_id, is_group, category_id, account_type, currency, is_active, is_control,
+  coalesce((SELECT g.sub_type FROM posting_groups g WHERE g.tenant_id = a.tenant_id AND g.company_id = a.company_id
+            AND g.account_id = a.account_id LIMIT 1), '')::text AS kept_for
+FROM accounts a WHERE a.company_id = @company_id ORDER BY a.code;
 
 -- name: AddAccount :execrows
 -- Adds nothing when the category does not exist.
@@ -143,9 +145,11 @@ ORDER BY b.batch_id DESC LIMIT @max_rows;
 
 -- name: ListEntries :many
 SELECT e.line_no, e.account_id, a.code, a.name, e.note, e.debit, e.credit, e.txn_currency, e.txn_amount, e.account_amount, e.is_automatic,
+  e.sub_account_id, coalesce(u.sub_type, '')::text AS sub_type, coalesce(u.code, '')::text AS sub_code, coalesce(u.name, '')::text AS sub_name,
   ARRAY(SELECT s.value_id FROM dimension_set_entries s
         WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id ORDER BY s.dimension_id)::int[] AS value_ids
 FROM gl_entries e JOIN accounts a USING (tenant_id, company_id, account_id)
+LEFT JOIN sub_accounts u USING (tenant_id, company_id, sub_account_id)
 WHERE e.company_id = @company_id AND e.batch_id = @batch_id ORDER BY e.line_no;
 
 -- name: ListValuesByID :many
@@ -356,7 +360,96 @@ SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS o
   coalesce(b.source_type, '')::text AS source_type, coalesce(b.source_id, '')::text AS source_id, coalesce(b.reference, '')::text AS reference,
   coalesce(b.description, '')::text AS description,
   ARRAY(SELECT v.value_id FROM dimension_set_entries v
-        WHERE v.tenant_id = e.tenant_id AND v.dimension_set_id = e.dimension_set_id ORDER BY v.dimension_id)::int[] AS value_ids
+        WHERE v.tenant_id = e.tenant_id AND v.dimension_set_id = e.dimension_set_id ORDER BY v.dimension_id)::int[] AS value_ids,
+  coalesce(u.code || ' ' || u.name, '')::text AS sub_account
+FROM sums s LEFT JOIN page e ON true
+LEFT JOIN gl_batches b ON b.tenant_id = e.tenant_id AND b.company_id = e.company_id AND b.batch_id = e.batch_id
+LEFT JOIN sub_accounts u ON u.tenant_id = e.tenant_id AND u.company_id = e.company_id AND u.sub_account_id = e.sub_account_id
+ORDER BY e.posting_date, e.batch_id, e.line_no;
+
+-- name: ListPostingGroups :many
+SELECT group_id, sub_type, name, account_id FROM posting_groups WHERE company_id = @company_id ORDER BY sub_type, name;
+
+-- name: AddPostingGroup :execrows
+-- Adds nothing when the account does not exist.
+INSERT INTO posting_groups (tenant_id, company_id, sub_type, name, account_id, account_type)
+SELECT a.tenant_id, a.company_id, @sub_type, @name, a.account_id, a.account_type FROM accounts a
+WHERE a.company_id = @company_id AND a.account_id = @account_id;
+
+-- name: UpdatePostingGroup :execrows
+UPDATE posting_groups g SET name = @name, account_id = a.account_id, account_type = a.account_type
+FROM accounts a WHERE g.company_id = @company_id AND g.group_id = @group_id AND g.sub_type = @sub_type
+  AND a.tenant_id = g.tenant_id AND a.company_id = g.company_id AND a.account_id = @account_id;
+
+-- name: DeletePostingGroup :one
+DELETE FROM posting_groups WHERE company_id = @company_id AND group_id = @group_id RETURNING sub_type, name;
+
+-- name: ListSubAccounts :many
+SELECT sub_account_id, sub_type, group_id, code, name, is_active FROM sub_accounts WHERE company_id = @company_id ORDER BY sub_type, code;
+
+-- name: FindSubAccounts :many
+-- With the currency of the account that each posts to.
+SELECT s.sub_account_id, s.sub_type, a.currency FROM sub_accounts s
+JOIN posting_groups g USING (tenant_id, company_id, group_id)
+JOIN accounts a ON a.tenant_id = g.tenant_id AND a.company_id = g.company_id AND a.account_id = g.account_id
+WHERE s.company_id = @company_id AND s.sub_account_id = ANY (@sub_account_ids::int[]);
+
+-- name: GetSubAccount :one
+SELECT s.sub_type, s.code, s.name, g.account_id FROM sub_accounts s JOIN posting_groups g USING (tenant_id, company_id, group_id)
+WHERE s.company_id = @company_id AND s.sub_account_id = @sub_account_id;
+
+-- name: AddSubAccount :exec
+INSERT INTO sub_accounts (tenant_id, company_id, sub_type, group_id, code, name, is_active)
+VALUES (current_tenant_id(), @company_id, @sub_type, @group_id, @code, @name, @is_active);
+
+-- name: UpdateSubAccount :execrows
+UPDATE sub_accounts SET group_id = @group_id, code = @code, name = @name, is_active = @is_active
+WHERE company_id = @company_id AND sub_account_id = @sub_account_id AND sub_type = @sub_type;
+
+-- name: DeleteSubAccount :one
+DELETE FROM sub_accounts WHERE company_id = @company_id AND sub_account_id = @sub_account_id RETURNING sub_type, code, name;
+
+-- name: ListSubBalances :many
+-- Counts only lines within the user's reach.
+SELECT e.sub_account_id::int AS sub_account_id, sum(e.amount)::numeric AS balance FROM gl_entries e
+WHERE e.company_id = @company_id AND e.sub_account_id IS NOT NULL
+  AND (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+    WHERE s.tenant_id = e.tenant_id AND s.dimension_set_id = e.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+GROUP BY e.sub_account_id;
+
+-- name: ReadSubLedger :many
+-- ReadLedger for one sub-account. It has the same columns. Its sums come from the lines, as no totals are stored.
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id FROM dimension_sets d
+  WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+), lines AS (
+  SELECT e.* FROM gl_entries e
+  WHERE e.company_id = @company_id AND e.sub_account_id = @sub_account_id::int AND e.posting_date <= @to_day::date
+    AND e.dimension_set_id IN (SELECT dimension_set_id FROM sets)
+), sums AS (
+  SELECT coalesce(sum(debit) FILTER (WHERE posting_date < @from_day::date), 0) AS opening_debit,
+    coalesce(sum(credit) FILTER (WHERE posting_date < @from_day::date), 0) AS opening_credit,
+    coalesce(sum(debit) FILTER (WHERE (posting_date, batch_id, line_no) <= (@after_day::date, @after_batch::bigint, @after_line::int)), 0) AS page_debit,
+    coalesce(sum(credit) FILTER (WHERE (posting_date, batch_id, line_no) <= (@after_day::date, @after_batch::bigint, @after_line::int)), 0) AS page_credit,
+    coalesce(sum(debit), 0) AS closing_debit, coalesce(sum(credit), 0) AS closing_credit
+  FROM lines
+), page AS (
+  SELECT * FROM lines WHERE (posting_date, batch_id, line_no) > (@after_day::date, @after_batch::bigint, @after_line::int)
+  ORDER BY posting_date, batch_id, line_no LIMIT @max_rows
+)
+SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS opening_credit, s.page_debit::numeric AS page_debit,
+  s.page_credit::numeric AS page_credit, s.closing_debit::numeric AS closing_debit, s.closing_credit::numeric AS closing_credit,
+  coalesce(e.batch_id, 0)::bigint AS batch_id, coalesce(e.line_no, 0)::int AS line_no, coalesce(to_char(e.posting_date, 'YYYY-MM-DD'), '')::text AS day,
+  coalesce(e.account_id, 0)::int AS account_id, coalesce(e.note, '')::text AS note, coalesce(e.debit, 0)::numeric AS debit, coalesce(e.credit, 0)::numeric AS credit,
+  coalesce(e.txn_currency, '')::text AS currency, coalesce(e.txn_amount, 0)::numeric AS currency_amount,
+  coalesce(b.source_type, '')::text AS source_type, coalesce(b.source_id, '')::text AS source_id, coalesce(b.reference, '')::text AS reference,
+  coalesce(b.description, '')::text AS description,
+  ARRAY(SELECT v.value_id FROM dimension_set_entries v
+        WHERE v.tenant_id = e.tenant_id AND v.dimension_set_id = e.dimension_set_id ORDER BY v.dimension_id)::int[] AS value_ids,
+  ''::text AS sub_account
 FROM sums s LEFT JOIN page e ON true
 LEFT JOIN gl_batches b ON b.tenant_id = e.tenant_id AND b.company_id = e.company_id AND b.batch_id = e.batch_id
 ORDER BY e.posting_date, e.batch_id, e.line_no;
