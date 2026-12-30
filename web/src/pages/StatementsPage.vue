@@ -94,13 +94,13 @@ function linesOf(line: StatementLine, c: { part: number; at: number }) {
 }
 
 const proven = computed(() => !!statement.value && isProven(statement.value))
+const limits = computed(() => (values.value.length ? `Only for ${values.value.map((v) => v.name).join(', ')}.` : ''))
 /** What the figures leave out. It also goes on paper and into the Excel file. */
 const notes = computed(() => {
   const s = statement.value
   if (!s) return []
   return [
     s.definition.status === 'active' ? '' : `This is version ${s.definition.version} of the statement. ${s.definition.status === 'draft' ? 'It is a draft, and not in use yet.' : 'It is not in use any more.'}`,
-    values.value.length ? `Only for ${values.value.map((v) => v.name).join(', ')}.` : '',
     s.complete ? '' : 'Your access is limited, so this shows only your part of the books.',
     s.lines.length && !proven.value ? (s.complete && !values.value.length && s.parts.length === 1 ? 'The two sides of this statement differ. Ask the person who manages statements to look at it.' : 'The two sides differ because this is only a part of the books, or because a journal has different dimension values on its lines.') : '',
   ].filter(Boolean)
@@ -111,7 +111,7 @@ const fileName = computed(() => `${statement.value?.definition.name} ${to.value}
 
 const excel = () => run(async () => {
   const { writeWorkbook } = await import('../workbook')
-  const file = writeWorkbook(sheetsOf(statement.value!, heading.value, [...notes.value, provisional.value].filter(Boolean)))
+  const file = writeWorkbook(sheetsOf(statement.value!, heading.value, [limits.value, ...notes.value, provisional.value].filter(Boolean)))
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([file], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
   link.download = `${fileName.value}.xlsx`
@@ -133,7 +133,7 @@ function print() {
       <p class="hidden font-medium print:block">{{ heading[0] }}</p>
       <h1 class="page-title">{{ statement?.definition.name ?? 'Statements' }}</h1>
       <p class="hint print:hidden">Choose any underlined figure to see the entries behind it.</p>
-      <p class="hint hidden print:block">{{ heading[1] }}. {{ provisional }}</p>
+      <p class="hint hidden print:block">{{ heading[1] }}. {{ limits }} {{ provisional }}</p>
     </div>
     <div class="flex flex-wrap gap-2 print:hidden">
       <RouterLink v-if="session.can('reports.manage')" class="button-plain" to="/statement-setup">Set up</RouterLink>
@@ -207,8 +207,8 @@ function print() {
   <template v-if="statement">
     <div class="mt-5 flex flex-wrap items-center gap-2 print:hidden">
       <template v-if="statement.lines.length">
-        <span v-if="proven" class="badge badge-success">{{ statement.definition.statement === 'balance' ? 'Balances' : 'Adds up' }}</span>
-        <span v-else class="badge badge-warning">Two sides differ</span>
+        <span v-if="proven && !statement.problems.length" class="badge badge-success">{{ statement.definition.statement === 'balance' ? 'Balances' : 'Adds up' }}</span>
+        <span v-else-if="!proven" class="badge badge-warning">Two sides differ</span>
       </template>
       <span v-if="!statement.problems.length" class="badge badge-success">No account missing</span>
       <span v-if="provisional" class="badge badge-warning">{{ provisional }}</span>
@@ -244,8 +244,8 @@ function print() {
           <tbody>
             <tr v-for="(l, i) in statement.lines" :key="i" :class="{ 'font-medium': l.style, 'bg-muted': l.style === 'total' }">
               <th
-                scope="row" class="sticky left-0 h-auto! py-2.5! text-foreground! whitespace-normal!"
-                :class="[l.style ? 'font-medium!' : 'font-normal!', l.style === 'total' ? 'bg-muted' : 'bg-card', { 'pt-5!': l.style === 'heading' && i }]"
+                scope="row" class="sticky left-0 print:static print:bg-transparent h-auto! py-2.5! text-foreground! whitespace-normal!"
+                :class="[l.style ? 'font-medium!' : 'font-normal!', l.style === 'total' ? 'bg-muted' : 'bg-card', { 'pt-5!': l.style === 'heading' && !l.depth && i, 'border-b-0!': i === statement.lines.length - 1 }]"
                 :colspan="l.style === 'heading' ? columns.length + 1 : 1"
               >
                 <span class="block min-w-32 sm:min-w-52" :style="{ paddingLeft: `${l.depth * 1.25}rem` }">{{ l.label }}</span>

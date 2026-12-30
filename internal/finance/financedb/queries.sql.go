@@ -2240,35 +2240,52 @@ func (q *Queries) ReadLedger(ctx context.Context, arg ReadLedgerParams) ([]ReadL
 }
 
 const readStatement = `-- name: ReadStatement :many
-WITH sets AS MATERIALIZED (
-  SELECT d.dimension_set_id, coalesce((SELECT ($1::int[])[array_position($2::int[], s.value_id)] FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($2::int[])), 0)::int AS part
-  FROM dimension_sets d
-  WHERE NOT $3::boolean
-    AND ($4::boolean OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($5::int[])))
-    AND ($6::int = 0 OR $6::int = (SELECT count(*) FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($7::int[])))
-    AND ($8::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $8::int))
+WITH needed AS MATERIALIZED (
+  -- The periods of all columns. Those between the same two dates count alike everywhere, and make one stretch.
+  SELECT p.period_id, p.starts, p.ends, width_bucket(p.starts, ARRAY(SELECT DISTINCT day FROM unnest($1::date[] || $2::date[]
+    || ARRAY(SELECT t + 1 FROM unnest($3::date[]) t)) day ORDER BY day)) AS stretch
+  FROM periods p
+  WHERE p.company_id = $4 AND EXISTS (SELECT FROM generate_subscripts($1::date[], 1) i
+    WHERE p.ends <= ($3::date[])[i] AND (p.starts >= ($1::date[])[i] OR NOT $5::boolean))
+), amounts AS MATERIALIZED (
+  -- Reads each balance once, whatever the number of columns. OFFSET 0 and coalesce keep the sets
+  -- apart, so that the database looks up the few sets for each balance and not the other way round.
+  SELECT b.account_id, n.stretch, coalesce(s.part, 0) AS part, b.batch_class = 'closing' AS closes, sum(b.debit - b.credit) AS amount
+  FROM gl_balances b JOIN needed n USING (period_id) LEFT JOIN (
+    SELECT d.dimension_set_id, coalesce((SELECT ($6::int[])[array_position($7::int[], s.value_id)] FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($7::int[])), 0)::int AS part
+    FROM dimension_sets d
+    WHERE NOT $8::boolean
+      AND ($9::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($10::int[])))
+      AND ($11::int = 0 OR $11::int = (SELECT count(*) FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY ($12::int[])))
+      AND ($13::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = $13::int))
+    OFFSET 0
+  ) s USING (dimension_set_id)
+  WHERE b.company_id = $4 AND b.account_id = ANY ($14::int[]) AND b.period_id = ANY (ARRAY(SELECT period_id FROM needed))
+    AND ($8::boolean OR coalesce(s.part, -1) >= 0)
+  GROUP BY 1, 2, 3, 4
 )
-SELECT c.col::int AS col, x.account_id, x.part::int AS part, x.opening::numeric AS opening, x.movement::numeric AS movement,
-  x.this_year::numeric AS this_year, x.closing::numeric AS closing
-FROM generate_series(1, cardinality($9::date[])) AS c (col) CROSS JOIN LATERAL (
-  SELECT b.account_id, coalesce(s.part, 0) AS part,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts < ($9::date[])[c.col]), 0) AS opening,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= ($9::date[])[c.col] AND b.batch_class <> 'closing'), 0) AS movement,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= ($10::date[])[c.col]), 0) AS this_year,
-    sum(b.debit - b.credit) AS closing
-  FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id) LEFT JOIN sets s USING (dimension_set_id)
-  WHERE b.company_id = $11 AND b.account_id = ANY ($12::int[]) AND p.ends <= ($13::date[])[c.col]
-    AND (p.starts >= ($9::date[])[c.col] OR NOT $14::boolean)
-    AND ($3::boolean OR s.dimension_set_id IS NOT NULL)
-  GROUP BY 1, 2
-) x
+SELECT c.col::int AS col, a.account_id, a.part::int AS part,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts < ($1::date[])[c.col]), 0)::numeric AS opening,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= ($1::date[])[c.col] AND NOT a.closes), 0)::numeric AS movement,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= ($2::date[])[c.col]), 0)::numeric AS this_year,
+  sum(a.amount)::numeric AS closing
+FROM generate_subscripts($1::date[], 1) AS c (col)
+JOIN (SELECT stretch, min(starts) AS starts, max(ends) AS ends FROM needed GROUP BY stretch) t
+  ON t.ends <= ($3::date[])[c.col] AND (t.starts >= ($1::date[])[c.col] OR NOT $5::boolean)
+JOIN amounts a USING (stretch)
+GROUP BY 1, 2, 3
 `
 
 type ReadStatementParams struct {
+	FromDays     []pgtype.Date
+	YearDays     []pgtype.Date
+	ToDays       []pgtype.Date
+	CompanyID    int32
+	OnlyMovement bool
 	SplitParts   []int32
 	SplitValues  []int32
 	EverySet     bool
@@ -2277,12 +2294,7 @@ type ReadStatementParams struct {
 	Dimensions   int32
 	Chosen       []int32
 	Without      int32
-	FromDays     []pgtype.Date
-	YearDays     []pgtype.Date
-	CompanyID    int32
 	AccountIds   []int32
-	ToDays       []pgtype.Date
-	OnlyMovement bool
 }
 
 type ReadStatementRow struct {
@@ -2300,6 +2312,11 @@ type ReadStatementRow struct {
 // nothing limits or splits it. only_movement leaves out earlier periods when no row needs them.
 func (q *Queries) ReadStatement(ctx context.Context, arg ReadStatementParams) ([]ReadStatementRow, error) {
 	rows, err := q.db.Query(ctx, readStatement,
+		arg.FromDays,
+		arg.YearDays,
+		arg.ToDays,
+		arg.CompanyID,
+		arg.OnlyMovement,
 		arg.SplitParts,
 		arg.SplitValues,
 		arg.EverySet,
@@ -2308,12 +2325,7 @@ func (q *Queries) ReadStatement(ctx context.Context, arg ReadStatementParams) ([
 		arg.Dimensions,
 		arg.Chosen,
 		arg.Without,
-		arg.FromDays,
-		arg.YearDays,
-		arg.CompanyID,
 		arg.AccountIds,
-		arg.ToDays,
-		arg.OnlyMovement,
 	)
 	if err != nil {
 		return nil, err
@@ -2611,6 +2623,19 @@ type SetTimeZoneParams struct {
 
 func (q *Queries) SetTimeZone(ctx context.Context, arg SetTimeZoneParams) error {
 	_, err := q.db.Exec(ctx, setTimeZone, arg.CompanyID, arg.TimeZone)
+	return err
+}
+
+const tuneForStatement = `-- name: TuneForStatement :exec
+SELECT set_config('enable_sort', 'off', true), set_config('work_mem', '32MB', true), set_config('jit', 'off', true),
+  set_config('plan_cache_mode', 'force_custom_plan', true)
+`
+
+// Settings for the rest of this transaction. ReadStatement turns a million balances into a few thousand sums.
+// The database expects far more sums than there are, and would first sort every balance, on disk. One plan for
+// every question would be a hundred times slower, because the choices of the user decide what is fast.
+func (q *Queries) TuneForStatement(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, tuneForStatement)
 	return err
 }
 

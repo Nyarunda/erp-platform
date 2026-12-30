@@ -121,7 +121,7 @@ export function writeWorkbook(sheets: Sheet[]): Uint8Array<ArrayBuffer> {
         : c.text ? `<c ${place} t="inlineStr"><is><t xml:space="preserve">${escaped(c.text)}</t></is></c>` : ''
     }).join('')}</row>`)
     const widths = s.widths.map((w, n) => `<col min="${n + 1}" max="${n + 1}" width="${w}" customWidth="1"/>`).join('')
-    files[`xl/worksheets/sheet${i + 1}.xml`] = `<worksheet ${main}><cols>${widths}</cols><sheetData>${rows.join('')}</sheetData></worksheet>`
+    files[`xl/worksheets/sheet${i + 1}.xml`] = `<worksheet ${main}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols>${widths}</cols><sheetData>${rows.join('')}</sheetData><pageSetup paperSize="9" fitToHeight="0"/></worksheet>`
   })
   files['xl/workbook.xml'] = `<workbook ${main} xmlns:r="${links}"><sheets>${names.map((name, i) => `<sheet name="${escaped(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`
   const relation = (id: number, type: string, target: string) => `<Relationship Id="rId${id}" Type="${links}/${type}" Target="${target}"/>`
@@ -132,7 +132,7 @@ export function writeWorkbook(sheets: Sheet[]): Uint8Array<ArrayBuffer> {
     + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
     + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
     + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"/><bottom/><diagonal/></border></borders>'
-    + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${styles.length}">${styles.join('')}</cellXfs></styleSheet>`
+    + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${styles.length}">${styles.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
   files['[Content_Types].xml'] = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     + `<Override PartName="/xl/workbook.xml" ContentType="${types}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${types}.styles+xml"/>`
     + `${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${types}.worksheet+xml"/>`).join('')}</Types>`

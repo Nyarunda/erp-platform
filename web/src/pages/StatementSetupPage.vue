@@ -77,7 +77,7 @@ const retire = (r: Report) =>
                 <span v-else class="badge ml-1.5">Not in use</span>
                 <span v-if="draft(r)" class="badge badge-warning ml-1.5">Has a draft</span>
               </h3>
-              <p class="text-muted-foreground">{{ statementTypes[r.statement] }}</p>
+              <p v-if="statementTypes[r.statement] !== r.name" class="text-muted-foreground">{{ statementTypes[r.statement] }}</p>
             </div>
             <div v-if="retiring === r.id" class="flex flex-wrap items-center gap-2">
               <span>Take {{ r.name }} out of use?</span>

@@ -41,6 +41,27 @@
 5. Speed on 5 million lines, and a real browser
 6. Guide, changelog and roadmap
 
+## Speed
+
+Measured on 5 million invented ledger lines, through the server, on one computer with 4 processors and PostgreSQL 16 at its default settings. The lines are spread over 3 years, 200 accounts and 500 combinations of branch and product, which makes 1.5 million balances. That is more spread than a real company has.
+
+| Statement, with its comparison | Median | 95th percentile |
+| --- | --- | --- |
+| Income statement, year to date and last year | 0.4 s | 0.5 s |
+| Changes in equity | 0.6 s | 0.7 s |
+| Cash flow | 1.3 s | 1.8 s |
+| Balance sheet | 1.4 s | 1.7 s |
+| Balance sheet for one region | 0.7 s | 0.7 s |
+| Balance sheet, split over 5 regions | 1.6 s | 2.1 s |
+| Balance sheet, split over 50 branches | 2.2 s | 2.8 s |
+
+What made it fast:
+
+- One query reads each balance once for all columns. One read for each column took twice as long.
+- Four settings count for this query only. Without `plan_cache_mode`, the sixth statement on a connection took more than 40 seconds, because the database then made one plan for every question.
+
+A balance sheet adds up every period since the company began, so it gets slower each year. When it matters, store a closing balance for each closed year. Measure again on the target server.
+
 ## Risks
 
 - **A cost that moves no cash**, such as depreciation. Its balance sheet category shows it when that has the class Operating. Otherwise a copy uses memo rows and formulas. A test does this.

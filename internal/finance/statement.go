@@ -154,6 +154,9 @@ func RunStatement(s *access.Session, companyID int32, in StatementQuery) (Statem
 	if len(asked) == 0 {
 		ask.FromDays, ask.ToDays, ask.YearDays = []pgtype.Date{}, []pgtype.Date{}, []pgtype.Date{}
 	}
+	if err := queries(s).TuneForStatement(s.Context()); err != nil {
+		return Statement{}, err
+	}
 	rows, err := queries(s).ReadStatement(s.Context(), ask)
 	if err != nil {
 		return Statement{}, err
@@ -254,17 +257,22 @@ func (f *figures) fill(out *Statement, layout Layout, c chart) error {
 		}
 		return cells
 	}
+	depth := 0 // 1 for the lines between a heading and its total
 	for _, r := range layout.Rows {
-		line := StatementLine{Row: r.Code, Label: r.Label, Style: r.Style, Measure: r.Measure, Percent: r.Percent}
+		line := StatementLine{Row: r.Code, Label: r.Label, Depth: depth, Style: r.Style, Measure: r.Measure, Percent: r.Percent}
 		switch {
 		case r.Hidden:
 			continue
 		case r.Type == "heading":
-			line.Style, line.Cells = "heading", [][]*decimal.Decimal{}
+			line.Depth, line.Style, line.Cells = 0, "heading", [][]*decimal.Decimal{}
+			depth = 1
 		case r.Split:
-			f.splitLines(out, r, c, row)
+			f.splitLines(out, r, c, depth, row)
 			continue
 		default:
+			if r.Style != "" {
+				line.Depth, depth = 0, 0
+			}
 			line.Cells = row(r.Percent, func(v *rowValues) *decimal.Decimal { return v.value(r.Code) })
 			if r.HideNil && allNil(line.Cells) {
 				continue
@@ -301,7 +309,7 @@ func allNil(cells [][]*decimal.Decimal) bool {
 
 // splitLines shows the categories of a row as a tree. A category that holds others gets a heading and a
 // total. Categories without any amount are left out.
-func (f *figures) splitLines(out *Statement, r ReportRow, c chart, row func(bool, func(*rowValues) *decimal.Decimal) [][]*decimal.Decimal) {
+func (f *figures) splitLines(out *Statement, r ReportRow, c chart, depth int, row func(bool, func(*rowValues) *decimal.Decimal) [][]*decimal.Decimal) {
 	own := map[int32][]int32{} // the accounts directly in each category
 	categoryOf := map[int32]int32{}
 	for _, a := range c.accounts {
@@ -369,7 +377,7 @@ func (f *figures) splitLines(out *Statement, r ReportRow, c chart, row func(bool
 	for len(top) == 1 && top[0].own == nil && len(top[0].inside) > 0 {
 		top = top[0].inside // one category around everything says nothing new
 	}
-	write(top, 1)
+	write(top, depth)
 }
 
 // startSmall writes Current assets as current assets, but leaves VAT payable as it is.

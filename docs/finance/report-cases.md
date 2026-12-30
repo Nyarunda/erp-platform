@@ -1,6 +1,6 @@
 # Report cases
 
-The cases that the prototype report engine passed. Roadmap item 7 writes the engine new in Go and must pass the ones marked 7. The design is in [Report definitions](design.md#report-definitions) and [Reporting requirements](design.md#reporting-requirements).
+The cases that the prototype report engine passed. The engine in Go, built in roadmap item 7, passes the ones marked 7. Later changes must too. The design is in [Report definitions](design.md#report-definitions) and [Reporting requirements](design.md#reporting-requirements).
 
 ## Example with numbers
 

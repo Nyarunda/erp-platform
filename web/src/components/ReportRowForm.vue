@@ -66,7 +66,7 @@ const look = computed({
         </fieldset>
       </div>
       <div class="space-y-2.5">
-        <label class="flex items-center gap-3"><input v-model="row.reverse" type="checkbox" class="check" name="reverse" /> Turn the sign, so that a credit is a positive amount. For income, liabilities and equity</label>
+        <label class="flex items-center gap-3"><input v-model="row.reverse" type="checkbox" class="check" name="reverse" /> Turn the sign, so that a credit is a positive amount. For income, costs, liabilities and equity</label>
         <label class="flex items-center gap-3"><input v-model="row.split" type="checkbox" class="check" name="split" /> Show each category as its own line</label>
         <label class="flex items-center gap-3"><input v-model="row.memo" type="checkbox" class="check" name="memo" /> Do not count this row when the system checks that every account is there once</label>
       </div>

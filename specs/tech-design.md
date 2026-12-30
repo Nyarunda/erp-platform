@@ -35,7 +35,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Run | Previews, posts and reverses a period-end run | Item 14 |
 | Check budget | Checks the available amount and reserves it in one step | Item 15 |
 | Periods | Opens, closes and reopens periods and years | Built for periods. Closing a year is item 20 |
-| Report | Runs a report definition for a company, period and breakdown | Item 7 |
+| Report | Runs a report definition for a company, period and breakdown | Built, `RunStatement` |
 | Approve | Asks for approval of a document and refuses it without one | Built |
 
 ## Where the code is
@@ -76,7 +76,7 @@ A file named `queries.sql` in a module is turned into Go code by sqlc, in the fo
 | Matching and tax returns | Link rows; the entries never change | Filed returns and matched items can be proved later | Recommended |
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Built in item 5. Rates and revaluation come in item 18 |
-| Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
+| Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Built in item 7 |
 | Sign-in | Organisation code, email, password and a phone code for every user, in one step | A stolen password is not enough, and a wrong answer shows nothing | Built in item 2 |
 | Permissions | Fixed list in code; roles are each tenant's setup, given for all companies or for one | New clients need no code | Built in item 2 |
 | Limits by branch | A role is given for one dimension value and everything below it. A check for the whole company fails for a limited user | A feature that forgets about limits refuses, and does not show too much | Built in item 3 |
@@ -125,7 +125,7 @@ The database holds the posting functions, row security and balances, so the fina
 
 **What we now build ourselves.** Go has no ready-made administration screens, user accounts or permissions. Roadmap item 1 covers the application skeleton and item 2 covers sign-in, roles and permissions. Setup screens are built with each feature.
 
-**Report engine.** The prototype engine is Python and was always throwaway. It is not in this repository. Item 7 writes the engine in Go, and must pass the same cases, which are in [report cases](../docs/finance/report-cases.md). The measured speeds come mainly from the database, but measure them again in Go.
+**Report engine.** The prototype engine is Python and was always throwaway. The engine in `internal/finance` was written new in Go. It passes the same [report cases](../docs/finance/report-cases.md), and its [speed](features/report-engine/plan.md#speed) was measured again.
 
 ## Security baseline
 

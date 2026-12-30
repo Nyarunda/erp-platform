@@ -519,33 +519,52 @@ SELECT DISTINCT current_tenant_id(), @report_id::int, @version::int, unnest(@cat
 SELECT c.code AS company, a.account_id, a.company_id, a.code, a.name, a.category_id, a.kind FROM accounts a JOIN companies c USING (tenant_id, company_id)
 WHERE NOT a.is_group AND (sqlc.narg(company_id)::int IS NULL OR a.company_id = sqlc.narg(company_id)) ORDER BY c.code, a.code;
 
+-- name: TuneForStatement :exec
+-- Settings for the rest of this transaction. ReadStatement turns a million balances into a few thousand sums.
+-- The database expects far more sums than there are, and would first sort every balance, on disk. One plan for
+-- every question would be a hundred times slower, because the choices of the user decide what is fast.
+SELECT set_config('enable_sort', 'off', true), set_config('work_mem', '32MB', true), set_config('jit', 'off', true),
+  set_config('plan_cache_mode', 'force_custom_plan', true);
+
 -- name: ReadStatement :many
 -- Adds up whole periods for several columns at once, so that all of them see one state of the ledger.
 -- Each dimension set belongs to one part: that of its value in split_values, or 0. every_set says that
 -- nothing limits or splits it. only_movement leaves out earlier periods when no row needs them.
-WITH sets AS MATERIALIZED (
-  SELECT d.dimension_set_id, coalesce((SELECT (@split_parts::int[])[array_position(@split_values::int[], s.value_id)] FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@split_values::int[])), 0)::int AS part
-  FROM dimension_sets d
-  WHERE NOT @every_set::boolean
-    AND (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
-    AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
-    AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
+WITH needed AS MATERIALIZED (
+  -- The periods of all columns. Those between the same two dates count alike everywhere, and make one stretch.
+  SELECT p.period_id, p.starts, p.ends, width_bucket(p.starts, ARRAY(SELECT DISTINCT day FROM unnest(@from_days::date[] || @year_days::date[]
+    || ARRAY(SELECT t + 1 FROM unnest(@to_days::date[]) t)) day ORDER BY day)) AS stretch
+  FROM periods p
+  WHERE p.company_id = @company_id AND EXISTS (SELECT FROM generate_subscripts(@from_days::date[], 1) i
+    WHERE p.ends <= (@to_days::date[])[i] AND (p.starts >= (@from_days::date[])[i] OR NOT @only_movement::boolean))
+), amounts AS MATERIALIZED (
+  -- Reads each balance once, whatever the number of columns. OFFSET 0 and coalesce keep the sets
+  -- apart, so that the database looks up the few sets for each balance and not the other way round.
+  SELECT b.account_id, n.stretch, coalesce(s.part, 0) AS part, b.batch_class = 'closing' AS closes, sum(b.debit - b.credit) AS amount
+  FROM gl_balances b JOIN needed n USING (period_id) LEFT JOIN (
+    SELECT d.dimension_set_id, coalesce((SELECT (@split_parts::int[])[array_position(@split_values::int[], s.value_id)] FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@split_values::int[])), 0)::int AS part
+    FROM dimension_sets d
+    WHERE NOT @every_set::boolean
+      AND (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+      AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
+      AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
+    OFFSET 0
+  ) s USING (dimension_set_id)
+  WHERE b.company_id = @company_id AND b.account_id = ANY (@account_ids::int[]) AND b.period_id = ANY (ARRAY(SELECT period_id FROM needed))
+    AND (@every_set::boolean OR coalesce(s.part, -1) >= 0)
+  GROUP BY 1, 2, 3, 4
 )
-SELECT c.col::int AS col, x.account_id, x.part::int AS part, x.opening::numeric AS opening, x.movement::numeric AS movement,
-  x.this_year::numeric AS this_year, x.closing::numeric AS closing
-FROM generate_series(1, cardinality(@from_days::date[])) AS c (col) CROSS JOIN LATERAL (
-  SELECT b.account_id, coalesce(s.part, 0) AS part,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts < (@from_days::date[])[c.col]), 0) AS opening,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= (@from_days::date[])[c.col] AND b.batch_class <> 'closing'), 0) AS movement,
-    coalesce(sum(b.debit - b.credit) FILTER (WHERE p.starts >= (@year_days::date[])[c.col]), 0) AS this_year,
-    sum(b.debit - b.credit) AS closing
-  FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id) LEFT JOIN sets s USING (dimension_set_id)
-  WHERE b.company_id = @company_id AND b.account_id = ANY (@account_ids::int[]) AND p.ends <= (@to_days::date[])[c.col]
-    AND (p.starts >= (@from_days::date[])[c.col] OR NOT @only_movement::boolean)
-    AND (@every_set::boolean OR s.dimension_set_id IS NOT NULL)
-  GROUP BY 1, 2
-) x;
+SELECT c.col::int AS col, a.account_id, a.part::int AS part,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts < (@from_days::date[])[c.col]), 0)::numeric AS opening,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= (@from_days::date[])[c.col] AND NOT a.closes), 0)::numeric AS movement,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= (@year_days::date[])[c.col]), 0)::numeric AS this_year,
+  sum(a.amount)::numeric AS closing
+FROM generate_subscripts(@from_days::date[], 1) AS c (col)
+JOIN (SELECT stretch, min(starts) AS starts, max(ends) AS ends FROM needed GROUP BY stretch) t
+  ON t.ends <= (@to_days::date[])[c.col] AND (t.starts >= (@from_days::date[])[c.col] OR NOT @only_movement::boolean)
+JOIN amounts a USING (stretch)
+GROUP BY 1, 2, 3;
