@@ -59,6 +59,8 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Posting policies | Several may contribute; one winner per line role, most specific first | Avoids large setup tables; ties are found when saving | Recommended |
 | Currency | Transaction, account and company amounts from day one | Adding them later means rewriting history | Recommended |
 | Reports | Rows, columns and breakdowns are versioned setup | No code for a new statement | Recommended, engine prototyped |
+| Sign-in | Organisation code, email, password and a phone code for every user, in one step | A stolen password is not enough, and a wrong answer shows nothing | Built in item 2 |
+| Permissions | Fixed list in code; roles are each tenant's setup, given for all companies or for one | New clients need no code | Built in item 2 |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |
 | Libraries | See [Go, Vue and the ledger](#go-vue-and-the-ledger) | Small, widely used parts instead of a large framework | Tested in roadmap item 1 |
@@ -86,6 +88,8 @@ The database holds the posting functions, row security and balances, so the fina
 - TypeScript stays on version 6 for now, because the Vue type checker does not work with version 7.0 and later yet.
 
 **Tenant setting.** Database connections are shared between requests. Set the tenant inside each transaction, for that transaction only, so that it can never carry over to the next request. A query without a tenant returns no rows. Test both.
+
+**Access.** Each API request runs in one transaction that sets the tenant, reads the session and permissions, checks them and does the work. Changes to access in one tenant wait for each other. Tenants are created only by a command with the owner role, so no web address can do it. Every activity record is also a line in the server log; hosting must send that log to another place.
 
 **What we now build ourselves.** Go has no ready-made administration screens, user accounts or permissions. Roadmap item 1 covers the application skeleton and item 2 covers sign-in, roles and permissions. Setup screens are built with each feature.
 
@@ -117,4 +121,4 @@ Attack tools now automate a whole intrusion, and financial services are a target
 
 ## Not designed in detail yet
 
-Posting policy format, approval steps, country tax rules, bank file formats, access roles, app installation and client-server deployment. Each gets its own feature spec.
+Posting policy format, approval steps, country tax rules, bank file formats, access by branch and other dimension values, app installation and client-server deployment. Each gets its own feature spec.

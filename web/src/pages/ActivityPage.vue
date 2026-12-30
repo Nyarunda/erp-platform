@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { call, type Activity } from '../api'
+import ErrorNote from '../components/ErrorNote.vue'
+import { useAction } from '../useAction'
+
+const pageSize = 100 // the server sends at most this many
+const { busy, error, run } = useAction()
+const list = ref<Activity[]>([])
+const hasOlder = ref(false)
+
+const load = () =>
+  run(async () => {
+    const last = list.value.at(-1)
+    const rows = await call<Activity[]>('GET', last ? `activity?before=${last.id}` : 'activity')
+    list.value.push(...rows)
+    hasOlder.value = rows.length === pageSize
+  })
+onMounted(load)
+
+const actions: Record<string, string> = {
+  'organisation.added': 'Organisation created',
+  sign_in: 'Signed in',
+  sign_out: 'Signed out',
+  'sign_in.failed': 'Wrong sign-in details',
+  'sign_in.paused': 'Sign-in paused after wrong tries',
+  'user.set_up': 'Finished set-up',
+  'user.added': 'User added',
+  'user.changed': 'User changed',
+  'user.reset': 'Sign-in reset',
+  'role.added': 'Role added',
+  'role.changed': 'Role changed',
+  'role.removed': 'Role removed',
+  'company.added': 'Company added',
+  'company.changed': 'Company changed',
+}
+const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+</script>
+
+<template>
+  <h1 class="text-2xl font-semibold">Activity</h1>
+  <p class="mt-2 text-slate-600">Sign-ins and changes to access, newest first. These records cannot be changed.</p>
+  <ErrorNote :text="error" />
+  <div v-if="list.length" class="card mt-6 overflow-x-auto p-0!">
+    <table class="table">
+      <thead>
+        <tr><th>Time</th><th>User</th><th>What happened</th><th>Detail</th></tr>
+      </thead>
+      <tbody>
+        <tr v-for="a in list" :key="a.id">
+          <td class="whitespace-nowrap">{{ time.format(new Date(a.at)) }}</td>
+          <td>{{ a.user ?? 'Server command' }}</td>
+          <td>{{ actions[a.action] ?? a.action }}</td>
+          <td>{{ a.detail }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <button v-if="hasOlder" type="button" class="button-plain mt-4" :disabled="busy" @click="load">Show older</button>
+</template>

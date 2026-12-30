@@ -1,5 +1,5 @@
 {"feature": "project-foundation", "title": "Project foundation", "scripts": [
-  {"id": "1", "title": "See that the system is running", "who": "Anyone", "where": "Web browser, http://localhost:8080", "prepare": "Follow the steps in docs/running.md",
+  {"id": "1", "title": "See that the system is running", "who": "Anyone", "where": "Web browser, http://localhost:8080/status", "prepare": "Follow the steps in docs/running.md",
    "steps": ["Open the address in a web browser"], "expected": "The page shows Server: Working and Database: Working", "covers": ["acceptance 1"]},
-  {"id": "2", "title": "See that the database has stopped", "who": "Anyone", "where": "Web browser, http://localhost:8080", "prepare": "The system is running and the page is open",
+  {"id": "2", "title": "See that the database has stopped", "who": "Anyone", "where": "Web browser, http://localhost:8080/status", "prepare": "The system is running and the page is open",
    "steps": ["Stop the database", "Press Check again"], "expected": "The page shows Server: Working and Database: Not available, with no technical text", "covers": ["acceptance 2"]}]}

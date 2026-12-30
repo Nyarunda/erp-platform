@@ -1,13 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, expect, test, vi } from 'vitest'
-import HomePage from './HomePage.vue'
+import StatusPage from './StatusPage.vue'
 
 afterEach(() => vi.unstubAllGlobals())
 
 async function open(fetch: () => Promise<Response>) {
   vi.stubGlobal('fetch', vi.fn(fetch))
-  const page = mount(HomePage, { global: { plugins: [createPinia()] } })
+  const page = mount(StatusPage, { global: { plugins: [createPinia()] } })
   await flushPromises()
   return page
 }

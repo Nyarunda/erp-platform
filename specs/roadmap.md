@@ -12,13 +12,13 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Core ERP first, industry apps by client | Nothing |
 | Application stack: Go, Vue and Tailwind CSS | Nothing |
 | Item 1, [project foundation](features/project-foundation/requirements.md) | The two [user scripts](features/project-foundation/user-tests.json) |
+| Item 2, [tenants, companies, sign-in and access](features/tenants-and-access/requirements.md) | The four [user scripts](features/tenants-and-access/user-tests.json), and the [open questions](features/tenants-and-access/requirements.md#open-questions) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 2 | Tenants, companies, sign-in and access | Everything belongs to a tenant, and Go has no ready-made accounts or permissions | Users sign in with a second factor, roles limit what they can do, and a user of one tenant cannot see another's data, shown by tests |
-| 3 | Accounts, categories and dimensions | Posting needs them | A finance administrator sets up accounts and a branch tree on screen |
+| 3 | Accounts, categories and dimensions | Posting needs them | A finance administrator sets up accounts and a branch tree on screen, and a role can be limited to a branch |
 | 4 | Fiscal years and periods | Posting checks the period | Years open from any month, and periods close in order |
 | 5 | Posting service and journals | The heart of the system | A journal posts, reverses, repeats and refuses every invalid case in the design |
 | 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
@@ -50,12 +50,12 @@ The setup screens for each area are part of its feature. Items 1 to 21 together 
 - Cash forecast, staff expense claims, asset maintenance, and electronic invoicing by country
 - IFRS 18 and country statement layouts
 - Scheduled reports by email
-- Client-server installer
+- Client-server installer and hosting, with HTTPS and the real network address of each user
 
 ## Owner decisions
 
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |
-| Tenant isolation | Shared tables with row security | Item 2 |
+| Tenant isolation | Shared tables with row security, as built in item 2 | Item 3 |
 | Stock value method | Weighted average, no negative stock | Item 12 |
 | Countries and accounting standard | General layout first, then the first client's | Item 8 for tax |
