@@ -1,8 +1,8 @@
 /** The words for each status of a period. The names on the left come from the server. */
-export const periodStatuses: Record<string, { name: string; hint: string }> = {
+export const periodStatuses: Record<string, { name: string; hint: string; badge?: string }> = {
   future: { name: 'Not open yet', hint: 'Nobody can post' },
-  open: { name: 'Open', hint: 'Daily work' },
-  adjusting: { name: 'Adjusting', hint: 'Adjustments only' },
+  open: { name: 'Open', hint: 'Daily work', badge: 'badge-success' },
+  adjusting: { name: 'Adjusting', hint: 'Adjustments only', badge: 'badge-warning' },
   closed: { name: 'Closed', hint: 'Nobody can post' },
 }
 

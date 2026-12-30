@@ -56,8 +56,8 @@ const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 </script>
 
 <template>
-  <h1 class="text-2xl font-semibold">Activity</h1>
-  <p class="mt-2 text-slate-600">Sign-ins and changes to access and setup, newest first. These records cannot be changed.</p>
+  <h1 class="page-title">Activity</h1>
+  <p class="mt-2 text-muted-foreground">Sign-ins and changes to access and setup, newest first. These records cannot be changed.</p>
   <ErrorNote :text="error" />
   <div v-if="list.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">

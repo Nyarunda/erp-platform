@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { call, type Assignment, type Company, type Dimension, type Role, type User } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
@@ -59,6 +60,8 @@ const reset = (user: User) =>
 
 const state = (user: User) => (!user.active ? 'Switched off' : user.setUp ? 'Active' : 'Waiting for set-up')
 
+const stateStyle = (user: User) => (!user.active ? '' : user.setUp ? 'badge-success' : 'badge-warning')
+
 function roleText(given: Assignment) {
   const role = roles.value.find((r) => r.id === given.roleId)?.name
   const company = companies.value.find((c) => c.id === given.companyId)?.name
@@ -70,14 +73,14 @@ function roleText(given: Assignment) {
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Users</h1>
-    <button v-if="!form" type="button" class="button" @click="edit()">Add user</button>
+    <h1 class="page-title">Users</h1>
+    <button v-if="!form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add user</button>
   </div>
   <ErrorNote :text="error" />
   <SetUpLink v-if="link" v-bind="link" @close="link = undefined" />
 
   <form v-if="form" class="card my-6 space-y-5" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? `Change ${form.email}` : 'New user' }}</h2>
+    <h2 class="section-title">{{ form.id ? `Change ${form.email}` : 'New user' }}</h2>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
       <label v-if="!form.id" class="label">Email <input v-model="form.email" class="input" name="email" type="email" required /></label>
@@ -114,7 +117,7 @@ function roleText(given: Assignment) {
       </button>
     </fieldset>
     <label v-if="form.id" class="flex items-center gap-3">
-      <input v-model="form.active" type="checkbox" class="size-4 accent-teal-700" name="active" /> Can sign in
+      <input v-model="form.active" type="checkbox" class="check" name="active" /> Can sign in
     </label>
     <div class="flex gap-3">
       <button class="button" :disabled="busy">Save</button>
@@ -129,14 +132,14 @@ function roleText(given: Assignment) {
       </thead>
       <tbody>
         <tr v-for="u in users" :key="u.id">
-          <td>{{ u.name }}<span class="block text-slate-600">{{ u.email }}</span></td>
+          <td><span class="font-medium">{{ u.name }}</span><span class="block text-muted-foreground">{{ u.email }}</span></td>
           <td>
             <span v-for="(given, i) in u.roles" :key="i" class="block">{{ roleText(given) }}</span>
             <span v-if="!u.roles.length">None</span>
           </td>
-          <td class="whitespace-nowrap">{{ state(u) }}</td>
+          <td><span class="badge" :class="stateStyle(u)">{{ state(u) }}</span></td>
           <td class="text-right">
-            <span v-if="u.id === session.me?.userId" class="text-slate-600">You</span>
+            <span v-if="u.id === session.me?.userId" class="text-muted-foreground">You</span>
             <div v-else-if="resetting?.id === u.id" class="flex flex-wrap items-center justify-end gap-2">
               <span>The old password and phone stop working.</span>
               <button type="button" class="button button-small" :disabled="busy" @click="reset(u)">Reset</button>

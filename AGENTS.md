@@ -45,6 +45,8 @@ All of these also run on every pull request.
 - A role can be limited to a dimension value, such as a branch. An address that accepts part of the access (`Partly`) must limit what it returns. Check a single record with `Can` and its place.
 - Add a permission in `internal/access/access.go` and its words in `web/src/permissions.ts`.
 - Record changes to access and setup with `record`.
+- Build pages from the shared classes and named colours in `web/src/style.css`. Never use a fixed colour such as `slate-600` in a page, because dark mode would break. Take icons from `@lucide/vue`.
+- Give a new page a `group` and an `icon` in `web/src/router.ts`. Add a menu group only with its first page.
 - Add database changes as a new file in `db/migrations`. Never edit a migration that is on `main`.
 - Never edit generated code in a `trialdb` or other sqlc folder. Change the SQL and generate it again.
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { call, type Role } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
@@ -42,19 +43,19 @@ const remove = (role: Role) =>
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Roles</h1>
-    <button v-if="!form" type="button" class="button" @click="edit()">Add role</button>
+    <h1 class="page-title">Roles</h1>
+    <button v-if="!form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add role</button>
   </div>
-  <p class="mt-2 text-slate-600">A role is a list of what its users may do. Give roles to people on the Users page.</p>
+  <p class="mt-2 text-muted-foreground">A role is a list of what its users may do. Give roles to people on the Users page.</p>
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? 'Change role' : 'New role' }}</h2>
+    <h2 class="section-title">{{ form.id ? 'Change role' : 'New role' }}</h2>
     <label class="label max-w-sm">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
     <fieldset class="space-y-3">
       <legend class="label">Permissions</legend>
       <label v-for="(label, permission) in permissionLabels" :key="permission" class="flex items-start gap-3">
-        <input v-model="form.permissions" type="checkbox" class="mt-1 size-4 accent-teal-700" :value="permission" :disabled="!session.can(String(permission))" />
+        <input v-model="form.permissions" type="checkbox" class="mt-0.5 check" :value="permission" :disabled="!session.can(String(permission))" />
         <span>{{ label.name }}<span class="hint mt-0 block">{{ label.hint }}</span></span>
       </label>
     </fieldset>

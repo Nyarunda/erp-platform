@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { call, type FiscalYear, type Period } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import { dayAfter, monthName, monthNames, periodStatuses } from '../periods'
@@ -9,7 +11,8 @@ import { useAction } from '../useAction'
 const session = useSession()
 const { busy, error, run } = useAction()
 const companies = computed(() => (session.me?.companies ?? []).filter((c) => session.canIn('periods.view', c.id)))
-const companyId = ref(companies.value[0]?.id)
+const asked = Number(useRoute().query.company)
+const companyId = ref((companies.value.find((c) => c.id === asked) ?? companies.value[0])?.id)
 const mayChange = computed(() => companyId.value !== undefined && session.canIn('periods.manage', companyId.value))
 const mayReopen = computed(() => companyId.value !== undefined && session.canIn('periods.reopen', companyId.value))
 
@@ -76,8 +79,11 @@ const open = (p: Period) => (opening(p) > 1 ? ask('open', p.id) : setStatus(p, '
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Fiscal years and periods</h1>
-    <button v-if="mayChange && years && !form" type="button" class="button" @click="startYear">Add fiscal year</button>
+    <div>
+      <h1 class="page-title">Fiscal years and periods</h1>
+      <p class="hint">Months open and close in order. Nobody can post in a closed one.</p>
+    </div>
+    <button v-if="mayChange && years && !form" type="button" class="button" @click="startYear"><Plus class="size-4" aria-hidden="true" />Add fiscal year</button>
   </div>
   <label v-if="companies.length" class="label mt-4 max-w-sm">
     Company
@@ -89,7 +95,7 @@ const open = (p: Period) => (opening(p) > 1 ? ask('open', p.id) : setStatus(p, '
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="addYear(form)">
-    <h2 class="text-lg font-semibold">New fiscal year</h2>
+    <h2 class="section-title">New fiscal year</h2>
     <p v-if="last">It starts in {{ monthName(dayAfter(last.ends)) }}, right after the last year.</p>
     <div v-else class="grid gap-4 sm:grid-cols-2">
       <label class="label">
@@ -117,7 +123,7 @@ const open = (p: Period) => (opening(p) > 1 ? ask('open', p.id) : setStatus(p, '
   <p v-if="years && !years.length && !form" class="hint mt-6">There are no fiscal years yet.</p>
   <section v-for="y in (years ?? []).toReversed()" :key="y.id" class="mt-8" :aria-label="`${monthName(y.starts)} to ${monthName(y.ends)}`">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-semibold">{{ monthName(y.starts) }} to {{ monthName(y.ends) }}</h2>
+      <h2 class="section-title">{{ monthName(y.starts) }} to {{ monthName(y.ends) }}</h2>
       <div v-if="asks('remove', y.id)" class="flex flex-wrap items-center gap-2">
         <span>Remove this year?</span>
         <button type="button" class="button button-small" :disabled="busy" @click="send('DELETE', `years/${y.id}`)">Remove</button>
@@ -128,15 +134,15 @@ const open = (p: Period) => (opening(p) > 1 ? ask('open', p.id) : setStatus(p, '
     <div class="card mt-3 overflow-x-auto p-0!">
       <table class="table">
         <thead>
-          <tr><th>Period</th><th>Month</th><th>Status</th><th v-if="mayChange || mayReopen"><span class="sr-only">Actions</span></th></tr>
+          <tr><th class="max-sm:hidden">Period</th><th>Month</th><th>Status</th><th v-if="mayChange || mayReopen"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           <tr v-for="p in y.periods" :key="p.id">
-            <td>{{ p.number }}</td>
+            <td class="max-sm:hidden">{{ p.number }}</td>
             <td>{{ monthName(p.starts) }}</td>
             <td>
-              {{ periodStatuses[p.status]?.name ?? p.status }}
-              <span class="hint mt-0 block">{{ periodStatuses[p.status]?.hint }}</span>
+              <span class="badge" :class="periodStatuses[p.status]?.badge">{{ periodStatuses[p.status]?.name ?? p.status }}</span>
+              <span class="ml-2 text-muted-foreground max-sm:hidden">{{ periodStatuses[p.status]?.hint }}</span>
             </td>
             <td v-if="mayChange || mayReopen">
               <form v-if="asks('reopen', p.id)" class="flex flex-wrap items-end justify-end gap-2" @submit.prevent="send('POST', `periods/${p.id}/reopen`, { reason })">
