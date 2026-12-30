@@ -153,7 +153,7 @@ SELECT v.value_id, d.name AS dimension, d.column_no, v.code, v.name FROM dimensi
 WHERE v.value_id = ANY (@value_ids::int[]) ORDER BY d.column_no, d.code;
 
 -- name: ListDrafts :many
-SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by, d.created_by AS created_by_id, d.saved_by AS saved_by_id
 FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
 WHERE d.company_id = @company_id AND (@everything::boolean OR d.created_by = @user_id)
   AND (sqlc.narg(only)::int IS NULL OR d.draft_id = sqlc.narg(only))

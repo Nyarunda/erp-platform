@@ -119,6 +119,23 @@ func (a *api) journalRoutes(mux *http.ServeMux) {
 			return finance.PostDraft(s, company, draft, false)
 		})))
 
+	// Sending tries the journal first, so it counts as a posting.
+	mux.HandleFunc("POST /api/companies/{company}/journal-drafts/{id}/send", a.inCompany(post, posting(a.batchPostings,
+		func(s *access.Session, company int32, r *http.Request) (any, error) {
+			id, err := pathID(r)
+			if err != nil {
+				return nil, err
+			}
+			in, err := body[finance.SentDraft](r)
+			if err != nil {
+				return nil, err
+			}
+			return finance.SendDraft(s, company, id, in)
+		})))
+	mux.HandleFunc("GET /api/companies/{company}/journal-approval", a.inCompany(post, func(s *access.Session, company int32, _ *http.Request) (any, error) {
+		return finance.ReadJournalApproval(s, company)
+	}))
+
 	mux.HandleFunc("GET /api/companies/{company}/journal-batches", a.inCompany(post, func(s *access.Session, company int32, _ *http.Request) (any, error) {
 		return finance.JournalBatches(s, company)
 	}))

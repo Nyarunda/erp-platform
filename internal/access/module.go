@@ -2,20 +2,29 @@ package access
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // The other modules use these to work inside a session.
 
+// Work is one transaction in one tenant: a user's session, or the server's own Background work.
+type Work interface {
+	Context() context.Context
+	Tx() pgx.Tx
+	Record(action, format string, values ...any) error
+}
+
 // Context is the context of the request.
-func (s *Session) Context() context.Context { return s.ctx }
+func (s *scope) Context() context.Context { return s.ctx }
 
 // Tx is the transaction of the request. It sees the user's tenant only.
-func (s *Session) Tx() pgx.Tx { return s.tx }
+func (s *scope) Tx() pgx.Tx { return s.tx }
 
 // Record adds to the activity records.
-func (s *Session) Record(action, format string, values ...any) error {
+func (s *scope) Record(action, format string, values ...any) error {
 	return s.record(action, format, values...)
 }
 
@@ -40,3 +49,22 @@ func Refuse(reason Reason, format string, values ...any) error {
 
 // CleanName trims a name and checks it.
 func CleanName(name string) (string, error) { return cleanName(name) }
+
+// Background is work that the server does by itself in one tenant, without a user.
+type Background struct{ *scope }
+
+// EachTenant does the work in every tenant, each in its own transaction. A tenant that fails does
+// not stop the others.
+func (s *Service) EachTenant(ctx context.Context, work func(*Background) error) error {
+	tenants, err := s.db.Tenants(ctx)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, id := range tenants {
+		if err := inTenant(ctx, s.db, id, func(sc *scope) error { return work(&Background{sc}) }); err != nil {
+			failed = append(failed, fmt.Errorf("tenant %d: %w", id, err))
+		}
+	}
+	return errors.Join(failed...)
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { Draft } from '../api'
+import { approvalStatuses } from '../approvals'
 import { dayName, draftName, draftTotal } from '../journals'
 
 defineProps<{ drafts: Draft[]; companyId: number; currency?: string; busy: boolean }>()
@@ -20,7 +21,9 @@ function remove(d: Draft) {
     </thead>
     <tbody>
       <tr v-for="d in drafts" :key="d.id">
-        <td><RouterLink class="link" :to="{ path: '/journals/new', query: { company: companyId, draft: d.id } }">{{ draftName(d) }}</RouterLink></td>
+        <td><RouterLink class="link" :to="{ path: '/journals/new', query: { company: companyId, draft: d.id } }">{{ draftName(d) }}</RouterLink>
+          <RouterLink v-if="d.approval && d.approval.status !== 'withdrawn'" class="badge ml-1.5" :class="approvalStatuses[d.approval.status]?.badge" :to="`/approvals/${d.approval.requestId}`">{{ approvalStatuses[d.approval.status]?.name }}</RouterLink>
+        </td>
         <td class="whitespace-nowrap">{{ d.date && dayName(d.date) }}</td>
         <td>{{ d.savedBy }}</td>
         <td class="text-right">{{ draftTotal(d) }}</td>
