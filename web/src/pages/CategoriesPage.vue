@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { call, type Category } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
@@ -51,14 +52,14 @@ const remove = (category: Category) =>
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Account categories</h1>
-    <button v-if="mayChange && !form" type="button" class="button" @click="edit()">Add category</button>
+    <h1 class="page-title">Account categories</h1>
+    <button v-if="mayChange && !form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add category</button>
   </div>
-  <p class="mt-2 text-slate-600">Categories group accounts for reports. All companies share them.</p>
+  <p class="mt-2 text-muted-foreground">Categories group accounts for reports. All companies share them.</p>
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? 'Change category' : 'New category' }}</h2>
+    <h2 class="section-title">{{ form.id ? 'Change category' : 'New category' }}</h2>
     <div class="grid gap-4 sm:grid-cols-[1fr_2fr]">
       <label class="label">Code <input v-model="form.code" class="input uppercase" name="code" maxlength="20" required /></label>
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
@@ -94,7 +95,7 @@ const remove = (category: Category) =>
     </div>
   </form>
 
-  <p v-if="categories && !categories.length" class="mt-6 text-slate-600">There are no categories yet. Accounts need at least one.</p>
+  <p v-if="categories && !categories.length" class="mt-6 text-muted-foreground">There are no categories yet. Accounts need at least one.</p>
   <div v-if="categories?.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">
       <thead>
@@ -102,7 +103,7 @@ const remove = (category: Category) =>
       </thead>
       <tbody>
         <tr v-for="{ row: c, depth } in inOrder(categories)" :key="c.id">
-          <td><span class="block" :style="{ paddingLeft: `${depth * 1.5}rem` }"><span class="text-slate-600">{{ c.code }}</span> {{ c.name }}</span></td>
+          <td><span class="block" :style="{ paddingLeft: `${depth * 1.5}rem` }"><span class="font-mono text-xs font-normal text-muted-foreground">{{ c.code }}</span> {{ c.name }}</span></td>
           <td>{{ kinds[c.kind] }}</td>
           <td>{{ cashFlowClasses[c.cashFlowClass ?? ''] }}</td>
           <td>{{ ifrs18Classes[c.ifrs18Class ?? ''] }}</td>

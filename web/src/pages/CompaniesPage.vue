@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { call, type Company } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
@@ -31,13 +32,13 @@ const save = (company: Company) =>
 
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-semibold">Companies</h1>
-    <button v-if="!form" type="button" class="button" @click="edit()">Add company</button>
+    <h1 class="page-title">Companies</h1>
+    <button v-if="!form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add company</button>
   </div>
   <ErrorNote :text="error" />
 
   <form v-if="form" class="card my-6 space-y-4" @submit.prevent="save(form)">
-    <h2 class="text-lg font-semibold">{{ form.id ? 'Change company' : 'New company' }}</h2>
+    <h2 class="section-title">{{ form.id ? 'Change company' : 'New company' }}</h2>
     <div class="grid gap-4 sm:grid-cols-[1fr_2fr_1fr]">
       <label class="label">Code <input v-model="form.code" class="input uppercase" name="code" maxlength="20" required /></label>
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
@@ -49,7 +50,7 @@ const save = (company: Company) =>
     </div>
   </form>
 
-  <p v-if="companies && !companies.length" class="mt-6 text-slate-600">There are no companies yet.</p>
+  <p v-if="companies && !companies.length" class="mt-6 text-muted-foreground">There are no companies yet.</p>
   <div v-if="companies?.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">
       <thead>

@@ -1,3 +1,5 @@
+import { Building2, ChartNoAxesGantt, History, House, Layers, ListTree, ShieldCheck, Users } from '@lucide/vue'
+import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
 import ActivityPage from './pages/ActivityPage.vue'
@@ -13,6 +15,10 @@ import StatusPage from './pages/StatusPage.vue'
 import UsersPage from './pages/UsersPage.vue'
 import { useSession } from './stores/session'
 
+/** The parts of the menu, in order. Add one when its first page is built. */
+export const menuGroups = ['', 'Finance', 'Set-up'] as const
+export type MenuGroup = (typeof menuGroups)[number]
+
 declare module 'vue-router' {
   interface RouteMeta {
     /** Works without signing in. */
@@ -21,20 +27,27 @@ declare module 'vue-router' {
     permission?: string
     /** The name in the menu. */
     menu?: string
+    /** The part of the menu it is in. Without one it stands at the top. */
+    group?: MenuGroup
+    icon?: Component
+    /** Shown without the menu and top bar, also when signed in. */
+    bare?: boolean
+    /** Uses the whole window, without a margin. */
+    full?: boolean
   }
 }
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', component: HomePage, meta: { menu: 'Home' } },
-  { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', permission: 'accounts.view' } },
-  { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', permission: 'accounts.view' } },
-  { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', permission: 'accounts.view' } },
-  { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', permission: 'companies.manage' } },
-  { path: '/users', component: UsersPage, meta: { menu: 'Users', permission: 'users.manage' } },
-  { path: '/roles', component: RolesPage, meta: { menu: 'Roles', permission: 'roles.manage' } },
-  { path: '/activity', component: ActivityPage, meta: { menu: 'Activity', permission: 'activity.view' } },
-  { path: '/sign-in', component: SignInPage, meta: { open: true } },
-  { path: '/set-up', component: SetUpPage, meta: { open: true } },
+  { path: '/', component: HomePage, meta: { menu: 'Home', icon: House } },
+  { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', group: 'Finance', icon: ListTree, permission: 'accounts.view' } },
+  { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', group: 'Finance', icon: ChartNoAxesGantt, permission: 'accounts.view' } },
+  { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },
+  { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', group: 'Set-up', icon: Building2, permission: 'companies.manage' } },
+  { path: '/users', component: UsersPage, meta: { menu: 'Users', group: 'Set-up', icon: Users, permission: 'users.manage' } },
+  { path: '/roles', component: RolesPage, meta: { menu: 'Roles', group: 'Set-up', icon: ShieldCheck, permission: 'roles.manage' } },
+  { path: '/activity', component: ActivityPage, meta: { menu: 'Activity', group: 'Set-up', icon: History, permission: 'activity.view' } },
+  { path: '/sign-in', component: SignInPage, meta: { open: true, bare: true, full: true } },
+  { path: '/set-up', component: SetUpPage, meta: { open: true, bare: true } },
   { path: '/status', component: StatusPage, meta: { open: true } },
   { path: '/:address(.*)*', component: NotFoundPage, meta: { open: true } },
 ]
