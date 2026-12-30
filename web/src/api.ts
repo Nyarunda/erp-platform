@@ -127,8 +127,19 @@ export interface Dimension {
   id: number
   code: string
   name: string
+  /** Its place on lines. Empty: shown only when needed. */
+  column: number | null
   companyIds: number[]
   values: Value[]
+}
+
+/** Two values that may not be on one line. A group stands for everything in it, and no value for any value. */
+export interface Combination {
+  id: number
+  firstDimensionId: number
+  firstValueId: number | null
+  secondDimensionId: number
+  secondValueId: number | null
 }
 
 /** Dates are text, such as 2026-07-01. */
@@ -224,7 +235,7 @@ export interface Entry {
   currencyAmount: string
   /** Added by the system to balance a branch. */
   automatic: boolean
-  values: { id: number; dimension: string; code: string; name: string }[]
+  values: { id: number; dimension: string; column: number | null; code: string; name: string }[]
 }
 
 export interface DimensionRule {

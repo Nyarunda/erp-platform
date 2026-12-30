@@ -39,16 +39,16 @@ DELETE FROM accounts WHERE company_id = @company_id AND account_id = @account_id
 SELECT code FROM companies WHERE company_id = @company_id;
 
 -- name: ListDimensions :many
-SELECT d.dimension_id, d.code, d.name,
+SELECT d.dimension_id, d.code, d.name, d.column_no,
   ARRAY(SELECT c.company_id FROM dimension_companies c
         WHERE c.tenant_id = d.tenant_id AND c.dimension_id = d.dimension_id ORDER BY 1)::int[] AS company_ids
-FROM dimensions d ORDER BY d.code;
+FROM dimensions d ORDER BY d.column_no, d.code;
 
 -- name: AddDimension :one
-INSERT INTO dimensions (tenant_id, code, name) VALUES (current_tenant_id(), @code, @name) RETURNING dimension_id;
+INSERT INTO dimensions (tenant_id, code, name, column_no) VALUES (current_tenant_id(), @code, @name, @column_no) RETURNING dimension_id;
 
 -- name: UpdateDimension :execrows
-UPDATE dimensions SET code = @code, name = @name WHERE dimension_id = @dimension_id;
+UPDATE dimensions SET code = @code, name = @name, column_no = @column_no WHERE dimension_id = @dimension_id;
 
 -- name: DeleteDimension :one
 DELETE FROM dimensions WHERE dimension_id = @dimension_id RETURNING code, name;
@@ -76,6 +76,17 @@ WHERE value_id = @value_id;
 
 -- name: DeleteValue :one
 DELETE FROM dimension_values WHERE value_id = @value_id RETURNING code, name;
+
+-- name: ListCombinations :many
+SELECT combination_id, first_dimension_id, first_value_id, second_dimension_id, second_value_id FROM dimension_combinations ORDER BY combination_id;
+
+-- name: AddCombination :exec
+INSERT INTO dimension_combinations (tenant_id, first_dimension_id, first_value_id, second_dimension_id, second_value_id)
+VALUES (current_tenant_id(), @first_dimension_id, @first_value_id, @second_dimension_id, @second_value_id);
+
+-- name: DeleteCombination :one
+DELETE FROM dimension_combinations WHERE combination_id = @combination_id
+RETURNING first_dimension_id, first_value_id, second_dimension_id, second_value_id;
 
 -- name: ListYears :many
 SELECT year_id, to_char(starts, 'YYYY-MM-DD') AS starts, to_char(ends, 'YYYY-MM-DD') AS ends
@@ -138,8 +149,8 @@ FROM gl_entries e JOIN accounts a USING (tenant_id, company_id, account_id)
 WHERE e.company_id = @company_id AND e.batch_id = @batch_id ORDER BY e.line_no;
 
 -- name: ListValuesByID :many
-SELECT v.value_id, d.name AS dimension, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
-WHERE v.value_id = ANY (@value_ids::int[]) ORDER BY d.code;
+SELECT v.value_id, d.name AS dimension, d.column_no, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
+WHERE v.value_id = ANY (@value_ids::int[]) ORDER BY d.column_no, d.code;
 
 -- name: ListDrafts :many
 SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by, d.created_by AS created_by_id, d.saved_by AS saved_by_id

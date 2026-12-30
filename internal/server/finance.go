@@ -36,7 +36,7 @@ func (a *api) financeRoutes(mux *http.ServeMux) {
 		return remove(func(s *access.Session, id int32) error { return finance.RemoveAccount(s, company, id) })(s, r)
 	}))
 
-	// Dimensions checks the permission itself, because any of three permissions is enough.
+	// Dimensions and Combinations check the permission themselves, because any of three permissions is enough.
 	mux.HandleFunc("GET /api/dimensions", a.signedIn(access.Need{}, func(s *access.Session, _ *http.Request) (any, error) {
 		return finance.Dimensions(s)
 	}))
@@ -46,6 +46,11 @@ func (a *api) financeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/dimension-values", a.signedIn(shared, add(finance.AddValue)))
 	mux.HandleFunc("PUT /api/dimension-values/{id}", a.signedIn(shared, change(finance.ChangeValue)))
 	mux.HandleFunc("DELETE /api/dimension-values/{id}", a.signedIn(shared, remove(finance.RemoveValue)))
+	mux.HandleFunc("GET /api/dimension-combinations", a.signedIn(access.Need{}, func(s *access.Session, _ *http.Request) (any, error) {
+		return finance.Combinations(s)
+	}))
+	mux.HandleFunc("POST /api/dimension-combinations", a.signedIn(shared, add(finance.AddCombination)))
+	mux.HandleFunc("DELETE /api/dimension-combinations/{id}", a.signedIn(shared, remove(finance.RemoveCombination)))
 
 	// Periods are the same for every branch, so a limited role may read them all.
 	periods := access.Need{Permission: access.ManagePeriods, ChangesSetup: true}

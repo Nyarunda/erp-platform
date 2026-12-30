@@ -75,17 +75,40 @@ func (q *Queries) AddCategory(ctx context.Context, arg AddCategoryParams) error 
 	return err
 }
 
+const addCombination = `-- name: AddCombination :exec
+INSERT INTO dimension_combinations (tenant_id, first_dimension_id, first_value_id, second_dimension_id, second_value_id)
+VALUES (current_tenant_id(), $1, $2, $3, $4)
+`
+
+type AddCombinationParams struct {
+	FirstDimensionID  int32
+	FirstValueID      *int32
+	SecondDimensionID int32
+	SecondValueID     *int32
+}
+
+func (q *Queries) AddCombination(ctx context.Context, arg AddCombinationParams) error {
+	_, err := q.db.Exec(ctx, addCombination,
+		arg.FirstDimensionID,
+		arg.FirstValueID,
+		arg.SecondDimensionID,
+		arg.SecondValueID,
+	)
+	return err
+}
+
 const addDimension = `-- name: AddDimension :one
-INSERT INTO dimensions (tenant_id, code, name) VALUES (current_tenant_id(), $1, $2) RETURNING dimension_id
+INSERT INTO dimensions (tenant_id, code, name, column_no) VALUES (current_tenant_id(), $1, $2, $3) RETURNING dimension_id
 `
 
 type AddDimensionParams struct {
-	Code string
-	Name string
+	Code     string
+	Name     string
+	ColumnNo *int32
 }
 
 func (q *Queries) AddDimension(ctx context.Context, arg AddDimensionParams) (int32, error) {
-	row := q.db.QueryRow(ctx, addDimension, arg.Code, arg.Name)
+	row := q.db.QueryRow(ctx, addDimension, arg.Code, arg.Name, arg.ColumnNo)
 	var dimension_id int32
 	err := row.Scan(&dimension_id)
 	return dimension_id, err
@@ -295,6 +318,30 @@ func (q *Queries) DeleteCategory(ctx context.Context, categoryID int32) (DeleteC
 	row := q.db.QueryRow(ctx, deleteCategory, categoryID)
 	var i DeleteCategoryRow
 	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
+const deleteCombination = `-- name: DeleteCombination :one
+DELETE FROM dimension_combinations WHERE combination_id = $1
+RETURNING first_dimension_id, first_value_id, second_dimension_id, second_value_id
+`
+
+type DeleteCombinationRow struct {
+	FirstDimensionID  int32
+	FirstValueID      *int32
+	SecondDimensionID int32
+	SecondValueID     *int32
+}
+
+func (q *Queries) DeleteCombination(ctx context.Context, combinationID int32) (DeleteCombinationRow, error) {
+	row := q.db.QueryRow(ctx, deleteCombination, combinationID)
+	var i DeleteCombinationRow
+	err := row.Scan(
+		&i.FirstDimensionID,
+		&i.FirstValueID,
+		&i.SecondDimensionID,
+		&i.SecondValueID,
+	)
 	return i, err
 }
 
@@ -660,6 +707,44 @@ func (q *Queries) ListCategories(ctx context.Context) ([]ListCategoriesRow, erro
 	return items, nil
 }
 
+const listCombinations = `-- name: ListCombinations :many
+SELECT combination_id, first_dimension_id, first_value_id, second_dimension_id, second_value_id FROM dimension_combinations ORDER BY combination_id
+`
+
+type ListCombinationsRow struct {
+	CombinationID     int32
+	FirstDimensionID  int32
+	FirstValueID      *int32
+	SecondDimensionID int32
+	SecondValueID     *int32
+}
+
+func (q *Queries) ListCombinations(ctx context.Context) ([]ListCombinationsRow, error) {
+	rows, err := q.db.Query(ctx, listCombinations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCombinationsRow
+	for rows.Next() {
+		var i ListCombinationsRow
+		if err := rows.Scan(
+			&i.CombinationID,
+			&i.FirstDimensionID,
+			&i.FirstValueID,
+			&i.SecondDimensionID,
+			&i.SecondValueID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyCodes = `-- name: ListCompanyCodes :many
 SELECT code FROM companies WHERE company_id = ANY ($1::int[]) ORDER BY code
 `
@@ -723,16 +808,17 @@ func (q *Queries) ListDimensionRules(ctx context.Context, companyID int32) ([]Li
 }
 
 const listDimensions = `-- name: ListDimensions :many
-SELECT d.dimension_id, d.code, d.name,
+SELECT d.dimension_id, d.code, d.name, d.column_no,
   ARRAY(SELECT c.company_id FROM dimension_companies c
         WHERE c.tenant_id = d.tenant_id AND c.dimension_id = d.dimension_id ORDER BY 1)::int[] AS company_ids
-FROM dimensions d ORDER BY d.code
+FROM dimensions d ORDER BY d.column_no, d.code
 `
 
 type ListDimensionsRow struct {
 	DimensionID int32
 	Code        string
 	Name        string
+	ColumnNo    *int32
 	CompanyIds  []int32
 }
 
@@ -749,6 +835,7 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 			&i.DimensionID,
 			&i.Code,
 			&i.Name,
+			&i.ColumnNo,
 			&i.CompanyIds,
 		); err != nil {
 			return nil, err
@@ -1147,13 +1234,14 @@ func (q *Queries) ListValues(ctx context.Context) ([]ListValuesRow, error) {
 }
 
 const listValuesByID = `-- name: ListValuesByID :many
-SELECT v.value_id, d.name AS dimension, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
-WHERE v.value_id = ANY ($1::int[]) ORDER BY d.code
+SELECT v.value_id, d.name AS dimension, d.column_no, v.code, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id)
+WHERE v.value_id = ANY ($1::int[]) ORDER BY d.column_no, d.code
 `
 
 type ListValuesByIDRow struct {
 	ValueID   int32
 	Dimension string
+	ColumnNo  *int32
 	Code      string
 	Name      string
 }
@@ -1170,6 +1258,7 @@ func (q *Queries) ListValuesByID(ctx context.Context, valueIds []int32) ([]ListV
 		if err := rows.Scan(
 			&i.ValueID,
 			&i.Dimension,
+			&i.ColumnNo,
 			&i.Code,
 			&i.Name,
 		); err != nil {
@@ -1431,17 +1520,23 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 }
 
 const updateDimension = `-- name: UpdateDimension :execrows
-UPDATE dimensions SET code = $1, name = $2 WHERE dimension_id = $3
+UPDATE dimensions SET code = $1, name = $2, column_no = $3 WHERE dimension_id = $4
 `
 
 type UpdateDimensionParams struct {
 	Code        string
 	Name        string
+	ColumnNo    *int32
 	DimensionID int32
 }
 
 func (q *Queries) UpdateDimension(ctx context.Context, arg UpdateDimensionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateDimension, arg.Code, arg.Name, arg.DimensionID)
+	result, err := q.db.Exec(ctx, updateDimension,
+		arg.Code,
+		arg.Name,
+		arg.ColumnNo,
+		arg.DimensionID,
+	)
 	if err != nil {
 		return 0, err
 	}

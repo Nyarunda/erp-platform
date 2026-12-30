@@ -165,6 +165,7 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"PUT /api/companies/1/accounts/1": false, "DELETE /api/companies/1/accounts/1": false,
 	"GET /api/dimensions": false, "POST /api/dimensions": false, "PUT /api/dimensions/1": false, "DELETE /api/dimensions/1": false,
 	"POST /api/dimension-values": false, "PUT /api/dimension-values/1": false, "DELETE /api/dimension-values/1": false,
+	"GET /api/dimension-combinations": false, "POST /api/dimension-combinations": false, "DELETE /api/dimension-combinations/1": false,
 	"GET /api/companies/1/years": false, "POST /api/companies/1/years": false, "DELETE /api/companies/1/years/1": false,
 	"PUT /api/companies/1/periods/1": false, "POST /api/companies/1/periods/1/reopen": false,
 

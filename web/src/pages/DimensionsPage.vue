@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Plus } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
-import { call, type Dimension, type Value } from '../api'
+import { call, type Combination, type Dimension, type Value } from '../api'
+import DimensionCombinations from '../components/DimensionCombinations.vue'
 import ErrorNote from '../components/ErrorNote.vue'
 import ParentSelect from '../components/ParentSelect.vue'
 import RowActions from '../components/RowActions.vue'
@@ -12,22 +13,41 @@ import { useAction } from '../useAction'
 const session = useSession()
 const { busy, error, run } = useAction()
 const dimensions = ref<Dimension[]>()
+const combinations = ref<Combination[]>([])
 const form = ref<Dimension>()
 const valueForm = ref<Value>()
 const mayChange = computed(() => session.can('dimensions.manage'))
 const companies = computed(() => session.me?.companies ?? [])
 
 const load = async () => {
-  dimensions.value = await call<Dimension[]>('GET', 'dimensions')
+  const [d, c] = await Promise.all([call<Dimension[]>('GET', 'dimensions'), call<Combination[]>('GET', 'dimension-combinations')])
+  dimensions.value = d
+  combinations.value = c
 }
 onMounted(() => run(load))
+
+/** The next free column, or none when lines already have eight, which is as wide as a screen can be. */
+function nextColumn() {
+  const last = Math.max(0, ...(dimensions.value ?? []).map((d) => d.column ?? 0))
+  return last < 8 ? last + 1 : null
+}
+const emptyDimension = (): Dimension => ({ id: 0, code: '', name: '', column: nextColumn(), companyIds: companies.value.map((c) => c.id), values: [] })
+
+/** The two that most organisations use. They are ordinary dimensions, so they can be renamed or removed. */
+const start = () =>
+  run(async () => {
+    try {
+      await call('POST', 'dimensions', { ...emptyDimension(), code: 'BRANCH', name: 'Branch', column: 1 })
+      await call('POST', 'dimensions', { ...emptyDimension(), code: 'ACTIVITY', name: 'Activity', column: 2 })
+    } finally {
+      await load()
+    }
+  }, 'Branch and activity added')
 
 function edit(dimension?: Dimension) {
   error.value = ''
   valueForm.value = undefined
-  form.value = dimension
-    ? { ...dimension, companyIds: [...dimension.companyIds] }
-    : { id: 0, code: '', name: '', companyIds: companies.value.map((c) => c.id), values: [] }
+  form.value = dimension ? { ...dimension, companyIds: [...dimension.companyIds] } : emptyDimension()
 }
 
 function editValue(dimension: Dimension, value?: Value) {
@@ -45,7 +65,8 @@ const usedBy = (dimension: Dimension) =>
 
 const save = (dimension: Dimension) =>
   run(async () => {
-    await (dimension.id ? call('PUT', `dimensions/${dimension.id}`, dimension) : call('POST', 'dimensions', dimension))
+    const body = { ...dimension, column: dimension.column || null } // an emptied number field gives a text
+    await (dimension.id ? call('PUT', `dimensions/${dimension.id}`, body) : call('POST', 'dimensions', body))
     form.value = undefined
     await load()
   }, `${dimension.name} saved`)
@@ -81,6 +102,11 @@ const remove = (address: string, name: string) =>
       <label class="label">Code <input v-model="form.code" class="input uppercase" name="code" maxlength="20" required /></label>
       <label class="label">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
     </div>
+    <label class="label block sm:max-w-sm">
+      Column on lines
+      <input v-model.number="form.column" type="number" min="1" max="1000" class="input" name="column" />
+      <span class="hint block font-normal">1 comes first. Leave it empty to show this dimension only when a line needs it.</span>
+    </label>
     <fieldset v-if="companies.length" class="space-y-2">
       <legend class="label">Companies that use it</legend>
       <label v-for="c in companies" :key="c.id" class="flex items-center gap-3">
@@ -93,12 +119,15 @@ const remove = (address: string, name: string) =>
     </div>
   </form>
 
-  <p v-if="dimensions && !dimensions.length" class="mt-6 text-muted-foreground">There are no dimensions yet.</p>
+  <div v-if="dimensions && !dimensions.length" class="card mt-6 space-y-3">
+    <p>There are no dimensions yet. Most organisations start with branch and activity. You can add as many others as you need.</p>
+    <button v-if="mayChange" type="button" class="button" :disabled="busy" @click="start">Start with branch and activity</button>
+  </div>
   <section v-for="d in dimensions" :key="d.id" class="card mt-6" :aria-label="d.name">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="section-title">{{ d.name }}</h2>
-        <p class="hint">{{ d.code }}, used by {{ usedBy(d) }}</p>
+        <p class="hint">{{ d.code }}, {{ d.column ? `column ${d.column}` : 'shown when needed' }}, used by {{ usedBy(d) }}</p>
       </div>
       <div v-if="mayChange" class="flex flex-wrap justify-end gap-2">
         <button type="button" class="button button-small" :aria-label="`Add value to ${d.name}`" @click="editValue(d)">Add value</button>
@@ -147,4 +176,6 @@ const remove = (address: string, name: string) =>
       </table>
     </div>
   </section>
+
+  <DimensionCombinations v-if="dimensions && dimensions.length > 1" :combinations="combinations" :dimensions="dimensions" :may-change="mayChange" @changed="run(load)" />
 </template>

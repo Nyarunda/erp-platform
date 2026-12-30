@@ -18,7 +18,7 @@ const noRules: PostingRules = { balancing: null, journalLimit: null, posted: fal
 const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
 const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
 
-const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', code: 'MSA', name: 'Mombasa' }] }
+const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }] }
 const journal: Journal = {
   id: 9, number: 'JV-00001', date: '2026-01-31', adjustment: false, reference: 'R1', description: 'Rent', total: '1250.5', complete: true,
   postedAt: '2026-01-31T09:00:00Z', postedBy: 'Asha', reverses: null, reversedBy: null,
@@ -31,7 +31,8 @@ const journal: Journal = {
 
 beforeEach(() => {
   answers['GET companies/5/accounts'] = { body: accounts }
-  answers['GET dimensions'] = { body: [{ id: 3, code: 'BRANCH', name: 'Branch', companyIds: [5], values: branches }] }
+  answers['GET dimensions'] = { body: [{ id: 3, code: 'BRANCH', name: 'Branch', column: 1, companyIds: [5], values: branches }] }
+  answers['GET dimension-combinations'] = { body: [] }
   answers['GET companies/5/years'] = { body: status('open') }
   answers['GET companies/5/posting-rules'] = { body: noRules }
   answers['GET companies/5/journals'] = { body: [] }
@@ -233,6 +234,57 @@ test('someone who only sees journals gets no buttons to change them', async () =
   expect(page.text()).toContain('JV-00001')
   expect(page.findAll('main button, main a').map((b) => b.text())).toEqual(['All journals'])
   expect(sent.some((s) => s.address.includes('drafts'))).toBe(false)
+})
+
+const activity = { id: 4, code: 'ACTIVITY', name: 'Activity', column: 2, companyIds: [5], values: [{ id: 41, dimensionId: 4, code: 'FISH', name: 'Fishing', parentId: null, group: false, active: true }] }
+const project = { id: 6, code: 'PROJECT', name: 'Project', column: null, companyIds: [5], values: [{ id: 61, dimensionId: 6, code: 'P1', name: 'Pier', parentId: null, group: false, active: true }] }
+const branch = { id: 3, code: 'BRANCH', name: 'Branch', column: 1, companyIds: [5], values: branches }
+
+const heads = (page: Page) => page.findAll('thead th').map((h) => h.text()).slice(3, -3)
+
+test('shows other dimensions when asked', async () => {
+  answers['GET dimensions'] = { body: [branch, activity, project] }
+  const page = await open('/journals/new')
+  expect(heads(page)).toEqual(['Branch', 'Activity'])
+  await press(page, 'More dimensions')
+  expect(heads(page)).toEqual(['Branch', 'Activity', 'Project'])
+  expect(page.findAll('button').some((b) => b.text() === 'More dimensions')).toBe(false)
+})
+
+test('an account that takes one value only gets that value, and its column', async () => {
+  answers['GET dimensions'] = { body: [branch, activity, project] }
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, rules: [{ ...rule(1, 6, 'within', 61), dimensionId: 6 }] } }
+  const page = await open('/journals/new')
+  expect(heads(page)).toEqual(['Branch', 'Activity'])
+  await type(page, { 'Account of line 1': 'rent' })
+  expect(heads(page)).toEqual(['Branch', 'Activity', 'Project'])
+  expect((field(page, 'Project of line 1').element as HTMLSelectElement).value).toBe('61')
+})
+
+test('a posted journal keeps the order of the dimensions', async () => {
+  const value = { id: 1, code: 'X', name: 'X' }
+  const values = [{ ...value, dimension: 'Class', column: null }, { ...value, dimension: 'Activity', column: 2 }]
+  answers['GET companies/5/journals/9'] = { body: { ...journal, entries: [{ ...entry, values }, { ...entry, line: 2 }] } }
+  const page = await open('/journals/9?company=5')
+  expect(page.findAll('thead th').map((h) => h.text()).filter((h) => ['Branch', 'Activity', 'Class'].includes(h))).toEqual(['Branch', 'Activity', 'Class'])
+})
+
+test('names the line with values that cannot be used together', async () => {
+  answers['GET dimensions'] = { body: [branch, activity, project] }
+  answers['GET dimension-combinations'] = { body: [
+    { id: 1, firstDimensionId: 3, firstValueId: 31, secondDimensionId: 4, secondValueId: 41 }, // all of Coast
+    { id: 2, firstDimensionId: 4, firstValueId: null, secondDimensionId: 6, secondValueId: null },
+  ] }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  await fill(page, { 'Branch of line 1': 33, 'Activity of line 1': 41 })
+  expect(postButton(page).attributes('disabled')).toBeUndefined()
+  await fill(page, { 'Branch of line 1': 32 })
+  expect(findings(page)).toContain('Line 1: Mombasa and Fishing cannot be used together')
+  expect(postButton(page).attributes('disabled')).toBeDefined()
+  await press(page, 'More dimensions')
+  await fill(page, { 'Branch of line 1': 33, 'Project of line 1': 61 })
+  expect(findings(page)).toContain('Line 1: Fishing and Pier cannot be used together')
 })
 
 test('changes the settings and rules of a company', async () => {
