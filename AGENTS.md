@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service, journals, approvals and notifications are built. There are no reports yet |
+| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories, dimensions, fiscal years, periods, the posting service, journals, approvals, notifications, the trial balance and ledger detail are built. There are no statements yet |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 

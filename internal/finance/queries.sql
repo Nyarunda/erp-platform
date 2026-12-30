@@ -281,3 +281,82 @@ SELECT source_id FROM gl_batches WHERE company_id = @company_id AND batch_id = @
 -- For the owner role only.
 SELECT c.code, d.what::text AS what, d.difference::numeric AS difference
 FROM ledger_differences() d JOIN companies c USING (company_id) ORDER BY c.code, d.what LIMIT 100;
+
+-- name: ListTrialBalance :many
+-- Adds up whole periods. chosen limits it to dimension values, and reach is what the user may see.
+-- every_set says that neither of them limits anything, and then the list of sets is not needed.
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id FROM dimension_sets d
+  WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+)
+SELECT b.account_id,
+  coalesce(sum(b.debit - b.credit) FILTER (WHERE p.ends < @from_day::date), 0)::numeric AS opening,
+  coalesce(sum(b.debit) FILTER (WHERE p.ends >= @from_day::date), 0)::numeric AS debit,
+  coalesce(sum(b.credit) FILTER (WHERE p.ends >= @from_day::date), 0)::numeric AS credit
+FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
+WHERE b.company_id = @company_id AND p.ends <= @to_day::date AND (@every_set::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+GROUP BY b.account_id;
+
+-- name: ReadLedger :many
+-- The lines after a given one, with the sums before the range, before those lines and up to the end.
+-- One statement sees one state of the ledger, so the lines always lead from one balance to the next.
+-- Without lines there is one row, which has only the sums.
+WITH sets AS MATERIALIZED (
+  SELECT d.dimension_set_id FROM dimension_sets d
+  WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+), points AS MATERIALIZED (
+  -- Each sum takes what comes before its point. starts is the first day of the period that has the point.
+  SELECT x.*, (SELECT p.starts FROM periods p WHERE p.company_id = @company_id AND x.day BETWEEN p.starts AND p.ends) AS starts
+  FROM (SELECT 'opening' AS point, @from_day::date AS day, 0::bigint AS batch_id, 0::int AS line_no
+        UNION ALL SELECT 'page', @after_day::date, @after_batch::bigint, @after_line::int
+        UNION ALL SELECT 'closing', @to_day::date + 1, 0, 0) x
+), parts AS (
+  -- Whole periods come from the balances, and the period of the point itself from the entries. A sum
+  -- for each point makes the database read only the entries of that one period.
+  SELECT t.point, whole.debit + own.debit AS debit, whole.credit + own.credit AS credit
+  FROM points t CROSS JOIN LATERAL (
+    SELECT coalesce(sum(b.debit), 0) AS debit, coalesce(sum(b.credit), 0) AS credit
+    FROM gl_balances b JOIN periods p USING (tenant_id, company_id, period_id)
+    WHERE b.company_id = @company_id AND p.ends < t.day AND b.account_id = ANY (@account_ids::int[])
+      AND (@every_set::boolean OR b.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+  ) whole CROSS JOIN LATERAL (
+    SELECT coalesce(sum(e.debit), 0) AS debit, coalesce(sum(e.credit), 0) AS credit
+    FROM gl_entries e
+    WHERE e.company_id = @company_id AND e.account_id = ANY (@account_ids::int[]) AND e.posting_date BETWEEN t.starts AND t.day
+      AND (e.posting_date, e.batch_id, e.line_no) <= (t.day, t.batch_id, t.line_no)
+      AND (@every_set::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+  ) own
+), sums AS (
+  SELECT sum(debit) FILTER (WHERE point = 'opening') AS opening_debit, sum(credit) FILTER (WHERE point = 'opening') AS opening_credit,
+    sum(debit) FILTER (WHERE point = 'page') AS page_debit, sum(credit) FILTER (WHERE point = 'page') AS page_credit,
+    sum(debit) FILTER (WHERE point = 'closing') AS closing_debit, sum(credit) FILTER (WHERE point = 'closing') AS closing_credit
+  FROM parts
+), page AS (
+  -- The first lines of each account come in order from the index, so nothing has to sort them all.
+  SELECT l.* FROM unnest(@account_ids::int[]) a (id) CROSS JOIN LATERAL (
+    SELECT e.* FROM gl_entries e
+    WHERE e.company_id = @company_id AND e.account_id = a.id AND e.posting_date BETWEEN @after_day::date AND @to_day::date
+      AND (e.posting_date, e.batch_id, e.line_no) > (@after_day::date, @after_batch::bigint, @after_line::int)
+      AND (@every_set::boolean OR e.dimension_set_id IN (SELECT dimension_set_id FROM sets))
+    ORDER BY e.posting_date, e.batch_id, e.line_no LIMIT @max_rows
+  ) l
+  ORDER BY l.posting_date, l.batch_id, l.line_no LIMIT @max_rows
+)
+SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS opening_credit, s.page_debit::numeric AS page_debit,
+  s.page_credit::numeric AS page_credit, s.closing_debit::numeric AS closing_debit, s.closing_credit::numeric AS closing_credit,
+  coalesce(e.batch_id, 0)::bigint AS batch_id, coalesce(e.line_no, 0)::int AS line_no, coalesce(to_char(e.posting_date, 'YYYY-MM-DD'), '')::text AS day,
+  coalesce(e.account_id, 0)::int AS account_id, coalesce(e.note, '')::text AS note, coalesce(e.debit, 0)::numeric AS debit, coalesce(e.credit, 0)::numeric AS credit,
+  coalesce(e.txn_currency, '')::text AS currency, coalesce(e.txn_amount, 0)::numeric AS currency_amount,
+  coalesce(b.source_type, '')::text AS source_type, coalesce(b.source_id, '')::text AS source_id, coalesce(b.reference, '')::text AS reference,
+  coalesce(b.description, '')::text AS description,
+  ARRAY(SELECT v.value_id FROM dimension_set_entries v
+        WHERE v.tenant_id = e.tenant_id AND v.dimension_set_id = e.dimension_set_id ORDER BY v.dimension_id)::int[] AS value_ids
+FROM sums s LEFT JOIN page e ON true
+LEFT JOIN gl_batches b ON b.tenant_id = e.tenant_id AND b.company_id = e.company_id AND b.batch_id = e.batch_id
+ORDER BY e.posting_date, e.batch_id, e.line_no;

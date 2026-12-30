@@ -177,9 +177,30 @@ The first active flow that fits a document counts, so put exceptions above the g
 
 If a request says **Nobody can answer**, open it and press **Add an approver**.
 
+## Trial balance
+
+Open **Trial balance** and choose the company. It shows the opening balance, the debits and credits, and the closing balance of every account that has any. It starts with this fiscal year up to the current month.
+
+- Choose other months under **From** and **To**. Choose a branch or another value under **Only for**.
+- **Press any amount** to see the lines behind it. The browser's back button brings you back to the same months.
+- A group shows the net balance of the accounts in it. The total at the bottom adds up the accounts, not the groups.
+- Until a year is closed, the opening balance of income and expense accounts still includes that year's result.
+
+For one branch, debits and credits are equal only if the branch is the **Balancing dimension** in **Finance setup**.
+
+## Ledger
+
+The ledger shows each line of an account, with the balance after it. **Dr** is a debit balance and **Cr** a credit balance.
+
+1. Press an amount in the trial balance, or open **Ledger** and type part of the account's code or name. A group shows the lines of all its accounts.
+2. Choose the dates and press **Show**. Leave **From** empty to start at the beginning.
+3. Press a document, such as JV-00001, to open the journal. **Show the lines before** opens what makes up the opening balance.
+
+A long ledger shows 100 lines at a time. Press **Show the next lines** for more. If your role is limited to a branch, both pages count only that branch.
+
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 

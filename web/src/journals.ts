@@ -1,4 +1,4 @@
-import type { Account, Combination, Dimension, DimensionRule, Draft, JournalLine, Value } from './api'
+import type { Account, Combination, Dimension, DimensionRule, Draft, JournalLine, Sides, Value } from './api'
 
 // Amounts are whole numbers of ten-thousandths, never floating point, so that sums are exact.
 const decimals = 4
@@ -25,6 +25,12 @@ export function shown(text: string): string {
   const units = toUnits(text.replace('-', ''))
   return units === undefined ? text : money(text.startsWith('-') ? -units : units)
 }
+
+/** An amount for a column, which stays empty for nil. */
+export const amountOrNothing = (text: string) => (toUnits(text) ? shown(text) : '')
+
+/** A balance such as 1,250.50 Dr, where Dr is a debit and Cr a credit. */
+export const balanceText = (b: Sides) => (toUnits(b.debit) ? `${shown(b.debit)} Dr` : toUnits(b.credit) ? `${shown(b.credit)} Cr` : money(0n))
 
 /** The form that the server reads, or the text as it is when it is not an amount. */
 export const plain = (text: string) => (toUnits(text) === undefined ? text.trim() : text.trim().replaceAll(',', ''))
