@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { strToU8, zipSync } from 'fflate'
 import { beforeEach, expect, test, vi } from 'vitest'
-import type { Account, DimensionRule, Entry, Journal, PostingRules } from '../api'
+import type { Account, DimensionRule, Entry, Journal, PostingRules, TaxCode } from '../api'
 import { dayName, money, plain, ruleFor, shown, toUnits } from '../journals'
 import { router } from '../router'
 import { answers, branches, me, open, press, sent, subs, type Page } from '../testing'
@@ -15,11 +15,11 @@ const accounts: Account[] = [
   { ...account, id: 6, code: '6100', name: 'Rent', parentId: 5 },
   { ...account, id: 7, code: '6200', name: 'Old rent', parentId: 5, active: false },
 ]
-const noRules: PostingRules = { balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [] }
-const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
+const noRules: PostingRules = { balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [], documents: [{ code: 'journal', name: 'Journal', party: '', side: '', role: '', credit: false }] }
+const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, document: null, rule: name, valueId })
 const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
 
-const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', sub: null, note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }] }
+const entry: Entry = { line: 1, accountId: 6, account: '6100 Rent', sub: null, note: 'Shop', debit: '1250.5', credit: '0', currency: 'KES', currencyAmount: '1250.5', automatic: false, tax: null, taxOf: null, values: [{ id: 32, dimension: 'Branch', column: 1, code: 'MSA', name: 'Mombasa' }] }
 const journal: Journal = {
   id: 9, number: 'JV-00001', date: '2026-01-31', adjustment: false, reference: 'R1', description: 'Rent', total: '1250.5', complete: true,
   postedAt: '2026-01-31T09:00:00Z', postedBy: 'Asha', reverses: null, reversedBy: null,
@@ -87,6 +87,10 @@ test('finds the nearest rule', () => {
   expect(ruleFor([...rules, rule(3, 6, 'optional')], accounts, 6, 3)?.id).toBe(3)
   expect(ruleFor(rules, accounts, 1, 3)?.id).toBe(1)
   expect(ruleFor(rules, accounts, 1, 4)).toBeUndefined()
+  // At the same place, one for journals comes first, and one for another document does not count.
+  const others = [{ ...rule(4, 5, 'optional'), document: 'sales_invoice' }, { ...rule(5, 6, 'required'), document: 'sales_invoice' }]
+  expect(ruleFor([...others, ...rules], accounts, 6, 3)?.id).toBe(2)
+  expect(ruleFor([...rules, { ...rule(6, 5, 'optional'), document: 'journal' }], accounts, 6, 3)?.id).toBe(6)
 })
 
 test('posts a journal once it balances', async () => {
@@ -100,7 +104,7 @@ test('posts a journal once it balances', async () => {
   expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
   expect(postButton(page).attributes('disabled')).toBeUndefined()
   await submit(page)
-  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '', valueIds: [] }
+  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '', valueIds: [], tax: null }
   expect(lastSent()).toEqual({
     address: 'POST companies/5/journals',
     body: {
@@ -485,4 +489,54 @@ test('a copy keeps the customer', async () => {
   const copy = await open('/journals/new?copy=9')
   expect((field(copy, 'Type of line 1').element as HTMLSelectElement).value).toBe('customer')
   expect((field(copy, 'Account of line 1').element as HTMLInputElement).value).toBe('C1 Amina Stores')
+})
+
+const vat: TaxCode = {
+  id: 4, code: 'VAT', name: 'VAT', kind: 'taxed', outputAccountId: null, inputAccountId: 1, active: true,
+  rates: [{ from: '2026-01-01', rate: '16', recoverable: '100' }, { from: '2026-02-01', rate: '14', recoverable: '100' }],
+}
+const taxed = (codes: TaxCode[]) => { answers['GET companies/5/tax'] = { body: { rounding: 'line', codes, rules: [] } } }
+
+test('a line can have a tax code', async () => {
+  taxed([vat, { ...vat, id: 5, code: 'OLD', active: false }])
+  answers['POST companies/5/journals'] = { body: { id: 9, number: 'JV-00001' } }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  const select = field(page, 'Tax of line 1')
+  expect(select.findAll('option').map((o) => o.text())).toEqual(['No tax', 'VAT, 16%'])
+  await select.setValue('purchases 4')
+  expect(findings(page)).toContain('Amounts with a tax code include the tax. It gets lines of its own when you post')
+  await page.get('[name=date]').setValue('2025-12-31')
+  expect(findings(page)).toContain('Line 1: the tax code VAT has no rate on this date')
+  await page.get('[name=date]').setValue('2026-01-31')
+  await submit(page)
+  expect(lastSent()?.body).toMatchObject({ lines: [{ accountId: 6, debit: '1000.00', tax: { codeId: 4, side: 'purchases' } }, { tax: null }] })
+})
+
+test('another type of line takes the tax away', async () => {
+  taxed([vat])
+  const page = await rentJournal()
+  await field(page, 'Tax of line 1').setValue('purchases 4')
+  await field(page, 'Type of line 1').setValue('customer')
+  expect(page.find('[aria-label="Tax of line 1"]').exists()).toBe(false)
+  await field(page, 'Type of line 1').setValue('')
+  expect((field(page, 'Tax of line 1').element as HTMLSelectElement).value).toBe('')
+})
+
+test('shows posted tax, and a copy starts from the typed amounts', async () => {
+  taxed([{ ...vat, active: false }])
+  const tax = { codeId: 4, side: 'purchases', code: 'VAT', kind: 'taxed', rate: '16', typed: '1160' }
+  answers['GET companies/5/journals/9'] = { body: { ...journal, entries: [
+    { ...entry, debit: '1000', tax }, { ...entry, line: 2, accountId: 1, debit: '0', credit: '1160' }, { ...entry, line: 3, debit: '160', taxOf: 1 },
+  ] } }
+  const page = await open('/journals/9?company=5')
+  expect(page.get('tbody').text()).toContain('VAT, 16%, 1,160.00 with tax')
+  expect(page.get('tbody').text()).toContain('Tax of line 1')
+  page.unmount()
+  const copy = await open('/journals/new?copy=9')
+  expect(copy.findAll('tbody tr')).toHaveLength(2)
+  expect((field(copy, 'Debit of line 1').element as HTMLInputElement).value).toBe('1,160.00')
+  // The code is kept and pointed out, because without it the whole amount would become cost.
+  expect((field(copy, 'Tax of line 1').element as HTMLSelectElement).value).toBe('purchases 4')
+  expect(findings(copy)).toContain('Line 1: the tax code VAT is switched off')
 })

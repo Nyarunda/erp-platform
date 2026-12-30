@@ -18,12 +18,14 @@ type SubType struct {
 	Plural string `json:"plural"` // such as Customers
 	// AccountTypes are the types of ledger account that a group of this type can use.
 	AccountTypes []string `json:"accountTypes"`
+	// Taxed says that tax rules can depend on it, so it can have a tax group.
+	Taxed bool `json:"taxed"`
 }
 
 var subTypes = []SubType{
-	{"customer", "Customer", "Customers", []string{"receivable"}},
-	{"supplier", "Supplier", "Suppliers", []string{"payable"}},
-	{"bank", "Bank account", "Bank accounts", []string{"bank", "cash"}},
+	{"customer", "Customer", "Customers", []string{"receivable"}, true},
+	{"supplier", "Supplier", "Suppliers", []string{"payable"}, true},
+	{"bank", "Bank account", "Bank accounts", []string{"bank", "cash"}, false},
 }
 
 // RegisterSubType adds a type. An app calls it when the program starts.
@@ -55,6 +57,8 @@ type SubAccount struct {
 	Code    string `json:"code"`
 	Name    string `json:"name"`
 	Active  bool   `json:"active"`
+	// TaxGroupID is what it has in common with others for tax, if anything.
+	TaxGroupID *int32 `json:"taxGroupId"`
 }
 
 // SubAccounts is everything of a company that a journal line can name besides its ledger accounts.
@@ -76,7 +80,7 @@ func ReadSubAccounts(s *access.Session, companyID int32) (SubAccounts, error) {
 	}
 	accounts, err := queries(s).ListSubAccounts(s.Context(), companyID)
 	for _, a := range accounts {
-		out.Accounts = append(out.Accounts, SubAccount{a.SubAccountID, a.SubType, a.GroupID, a.Code, a.Name, a.IsActive})
+		out.Accounts = append(out.Accounts, SubAccount{a.SubAccountID, a.SubType, a.GroupID, a.Code, a.Name, a.IsActive, a.TaxGroupID})
 	}
 	return out, err
 }
@@ -160,7 +164,7 @@ func savePostingGroup(s *access.Session, companyID, id int32, g PostingGroup) er
 func RemovePostingGroup(s *access.Session, companyID, id int32) error {
 	row, err := queries(s).DeletePostingGroup(s.Context(), financedb.DeletePostingGroupParams{CompanyID: companyID, GroupID: id})
 	if err != nil {
-		return explainRemoval(err, "group", nil)
+		return explainRemoval(err, "group", map[string]string{"account_rules_group": "An account rule uses this group. Change that rule first."})
 	}
 	return recordSub(s, companyID, "posting_group.removed", row.SubType, row.Name)
 }
@@ -185,22 +189,26 @@ func saveSubAccount(s *access.Session, companyID, id int32, a SubAccount) error 
 		return errNoSubType
 	}
 	what := strings.ToLower(kind.Name)
+	if a.TaxGroupID != nil && !kind.Taxed {
+		return access.Refuse(access.Invalid, "A %s has no tax group.", what)
+	}
 	q, action := queries(s), "sub_account.added"
 	if id == 0 {
-		err = q.AddSubAccount(s.Context(), financedb.AddSubAccountParams{CompanyID: companyID, SubType: a.Type, GroupID: a.GroupID, Code: code, Name: name, IsActive: a.Active})
+		err = q.AddSubAccount(s.Context(), financedb.AddSubAccountParams{CompanyID: companyID, SubType: a.Type, GroupID: a.GroupID, Code: code, Name: name, IsActive: a.Active, TaxGroupID: a.TaxGroupID})
 	} else {
 		action = "sub_account.changed"
 		var changed int64
-		changed, err = q.UpdateSubAccount(s.Context(), financedb.UpdateSubAccountParams{CompanyID: companyID, SubAccountID: id, SubType: a.Type, GroupID: a.GroupID, Code: code, Name: name, IsActive: a.Active})
+		changed, err = q.UpdateSubAccount(s.Context(), financedb.UpdateSubAccountParams{CompanyID: companyID, SubAccountID: id, SubType: a.Type, GroupID: a.GroupID, Code: code, Name: name, IsActive: a.Active, TaxGroupID: a.TaxGroupID})
 		if err == nil && changed == 0 {
 			return access.Refuse(access.NotFound, "This %s does not exist.", what)
 		}
 	}
 	if err != nil {
 		return explain(err, map[string]string{
-			"sub_accounts_code":   "Another " + what + " has this code.",
-			"sub_accounts_group":  "Choose a group.",
-			"sub_accounts_posted": "This " + what + " has postings, so the group cannot change.",
+			"sub_accounts_code":      "Another " + what + " has this code.",
+			"sub_accounts_group":     "Choose a group.",
+			"sub_accounts_tax_group": "Choose a tax group of customers and suppliers.",
+			"sub_accounts_posted":    "This " + what + " has postings, so the group cannot change.",
 		})
 	}
 	state := ""

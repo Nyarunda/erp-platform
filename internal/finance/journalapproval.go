@@ -102,6 +102,7 @@ type posted struct {
 	Note                   string
 	Debit, Credit, Foreign decimal.Decimal
 	ValueIDs               []int32
+	Tax                    string `json:",omitempty"` // two codes can have the same amounts
 }
 
 // journalDocument describes a journal for the approval engine. It takes the lines as they are in the
@@ -117,11 +118,18 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 	if err != nil {
 		return d, err
 	}
+	taxes, err := queries(s).ListTaxOfBatch(s.Context(), financedb.ListTaxOfBatchParams{CompanyID: companyID, BatchID: batchID})
+	if err != nil {
+		return d, err
+	}
 	content := []posted{}
 	for _, l := range lines {
 		values := slices.Clone(l.ValueIds)
 		slices.Sort(values)
-		content = append(content, posted{l.AccountID, l.SubAccountID, l.Note, l.Debit, l.Credit, l.AccountAmount, values})
+		content = append(content, posted{l.AccountID, l.SubAccountID, l.Note, l.Debit, l.Credit, l.AccountAmount, values, ""})
+		if tax, _ := entryTax(l, taxes); tax != nil {
+			content[len(content)-1].Tax = fmt.Sprint(tax.CodeID, tax.Side, tax.Rate)
+		}
 		d.Places = append(d.Places, l.ValueIds)
 		if !l.IsAutomatic {
 			d.Amount = d.Amount.Add(l.Debit)
@@ -149,6 +157,12 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 		if e.Automatic {
 			note = "Added so that each part balances"
 		}
+		if e.Tax != nil {
+			note = strings.TrimSpace(note + " (" + e.Tax.words() + ")")
+		}
+		if e.TaxOf != nil {
+			note = strings.TrimSpace(fmt.Sprintf("%s (tax of line %d)", note, *e.TaxOf))
+		}
 		if !e.CurrencyAmount.Equal(e.Debit.Sub(e.Credit)) {
 			note = strings.TrimSpace(note + " (" + e.Currency + " " + e.CurrencyAmount.String() + ")")
 		}
@@ -159,4 +173,12 @@ func journalDocument(s *access.Session, companyID int32, batchID int64, in NewJo
 		d.Picture.Rows = append(d.Picture.Rows, []string{account, note, strings.Join(values, ", "), side(e.Debit), side(e.Credit)})
 	}
 	return d, nil
+}
+
+// words says how a line was taxed, such as "VAT 16%".
+func (t EntryTax) words() string {
+	if t.Rate == nil {
+		return t.Code + ", exempt"
+	}
+	return t.Code + " " + t.Rate.String() + "%"
 }

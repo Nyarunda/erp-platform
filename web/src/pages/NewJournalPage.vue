@@ -3,8 +3,8 @@ import { Check, FileSpreadsheet, Plus, TriangleAlert, X } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  call, type Account, type Combination, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine,
-  type JournalRef, type JournalTemplate, type JournalText, type PostingRules, type SubAccounts, type UsedReference,
+  call, type Account, type Combination, type Dimension, type Draft, type Entry, type FiscalYear, type Journal, type JournalBatch, type JournalLine,
+  type JournalRef, type JournalTemplate, type JournalText, type PostingRules, type SubAccounts, type TaxCode, type TaxSetup, type UsedReference,
 } from '../api'
 import { approvalStatuses } from '../approvals'
 import AccountInput from '../components/AccountInput.vue'
@@ -13,6 +13,7 @@ import { linesFrom } from '../journalLines'
 import { dayName, emptyLine, isEmpty, money, net, newKey, notTogether, plain, ruleFor, sum, today, todayIn, toUnits } from '../journals'
 import { monthName } from '../periods'
 import { choicesOf, ledgerAccountOf, ledgerType, noSubAccounts } from '../subAccounts'
+import { rateOn, taxRateText, taxSides, whyNotTax } from '../tax'
 import { indent, inOrder } from '../tree'
 import { useToasts } from '../stores/toasts'
 import { useAction } from '../useAction'
@@ -36,6 +37,7 @@ const lineOf = (l: JournalLine): Line => ({
   type: l.type ?? '', // a draft from before there were types has none
   accountId: (choices.value[l.type ?? ''] ?? []).some((a) => a.id === l.accountId) ? l.accountId : 0, // it may be switched off since
   valueIds: [...l.valueIds],
+  tax: l.tax ?? null,
   row: ++rows,
 })
 
@@ -55,11 +57,12 @@ const templateId = ref<number | null>(null)
 const naming = ref<{ id: number; name: string }>()
 const accounts = ref<Account[]>([])
 const subs = ref<SubAccounts>(noSubAccounts)
+const taxCodes = ref<TaxCode[]>([])
 const dimensions = ref<Dimension[]>([])
 const combinations = ref<Combination[]>([])
 const showAll = ref(false)
 const years = ref<FiscalYear[]>([])
-const rules = ref<PostingRules>({ balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [] })
+const rules = ref<PostingRules>({ balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [], documents: [] })
 const key = newKey() // one for this page, so that a second press cannot post twice
 
 const types = computed(() => [ledgerType, ...subs.value.types])
@@ -69,7 +72,7 @@ const choices = computed(() => Object.fromEntries(types.value.map((t) => [t.code
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, c, y, r, b, t, s, u] = await Promise.all([
+  const [a, d, c, y, r, b, t, s, u, x] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<Combination[]>('GET', 'dimension-combinations'),
@@ -79,9 +82,11 @@ void run(async () => {
     call<JournalTemplate[]>('GET', `${from}/journal-templates`),
     call<{ on: boolean }>('GET', `${from}/journal-approval`),
     call<SubAccounts>('GET', `${from}/sub-accounts`),
+    call<TaxSetup>('GET', `${from}/tax`),
   ])
   accounts.value = a
   subs.value = u
+  taxCodes.value = x.codes
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
   combinations.value = c
   years.value = y
@@ -112,8 +117,11 @@ async function start(from: string) {
   if (route.query.copy) {
     const old = await call<Journal>('GET', `${from}/journals/${route.query.copy}`)
     const side = (text: string) => (toUnits(text) ? money(toUnits(text)!) : '')
-    const lines = old.entries.filter((e) => !e.automatic).map((e) => lineOf({
-      type: e.sub?.type ?? '', accountId: e.sub?.id ?? e.accountId, note: e.note, debit: side(e.debit), credit: side(e.credit), valueIds: e.values.map((v) => v.id),
+    // Posting took the tax out of the amounts, and does it again for the copy.
+    const typed = (e: Entry) => (!e.tax ? e : e.tax.typed.startsWith('-') ? { debit: '', credit: e.tax.typed.slice(1) } : { debit: e.tax.typed, credit: '' })
+    const lines = old.entries.filter((e) => !e.automatic && !e.taxOf).map((e) => lineOf({
+      type: e.sub?.type ?? '', accountId: e.sub?.id ?? e.accountId, note: e.note, debit: side(typed(e).debit), credit: side(typed(e).credit), valueIds: e.values.map((v) => v.id),
+      tax: e.tax && { codeId: e.tax.codeId, side: e.tax.side },
       currencyAmount: e.currency === company.value?.currency ? '' : side(e.currencyAmount.replace('-', '')),
     }))
     return { date: today(), reference: old.reference, description: old.description, lines }
@@ -185,6 +193,8 @@ const otherCurrency = (l: JournalLine) => {
 }
 const hasOtherCurrency = computed(() => form.value?.lines.some(otherCurrency) ?? false)
 
+const hasTax = computed(() => taxCodes.value.some((c) => c.active) || (form.value?.lines.some((l) => l.tax) ?? false))
+
 const ruleOf = (l: JournalLine, d: Dimension) => ruleFor(rules.value.rules, accounts.value, ledgerAccount(l)?.id ?? 0, d.id)
 const valueOf = (l: JournalLine, d: Dimension) => d.values.find((v) => l.valueIds.includes(v.id))?.id ?? null
 function setValue(l: JournalLine, d: Dimension, value: number | null) {
@@ -214,7 +224,18 @@ function setAccount(l: JournalLine, id: number) {
 /** Another type has other accounts. */
 function setType(l: JournalLine, type: string) {
   l.type = type
+  l.tax = null
   setAccount(l, 0)
+}
+
+/** The codes that a line can use for each side, and the one that it has. */
+const taxChoices = (l: JournalLine) =>
+  Object.entries(taxSides).map(([side, name]) => ({
+    side, name, codes: taxCodes.value.filter((c) => !whyNotTax(c, side, form.value?.date ?? '') || (l.tax?.codeId === c.id && l.tax.side === side)),
+  }))
+const setTax = (l: JournalLine, text: string) => {
+  const [side, id] = text.split(' ')
+  l.tax = id ? { side: side!, codeId: Number(id) } : null
 }
 
 /** Writes an amount as it was understood. A line has a debit or a credit, not both. */
@@ -246,6 +267,11 @@ const findings = computed<Finding[]>(() => {
     const pair = notTogether(combinations.value, dimensions.value, l.valueIds)
     if (pair) list.push({ state: 'wrong', text: `Line ${i + 1}: ${pair[0]} and ${pair[1]} cannot be used together` })
   }
+  for (const [i, l] of f.lines.entries()) {
+    const problem = l.tax && whyNotTax(taxCodes.value.find((c) => c.id === l.tax!.codeId), l.tax.side, f.date)
+    if (problem) list.push({ state: 'wrong', text: `Line ${i + 1}: ${problem}` })
+  }
+  if (f.lines.some((l) => l.tax)) list.push({ state: 'note', text: 'Amounts with a tax code include the tax. It gets lines of its own when you post' })
   const balancing = dimensions.value.find((d) => d.id === rules.value.balancing?.dimensionId)
   if (balancing && balanced && unfinished < 0) list.push(balancingFinding(balancing, used))
   if (earlier.value) list.push({ state: 'note', text: `${earlier.value.number} of ${dayName(earlier.value.date)} has the same reference. You can still post this one` })
@@ -421,6 +447,7 @@ async function post(f: NonNullable<typeof form.value>) {
                 <tr class="text-muted-foreground *:h-10 *:border-b *:border-border *:px-1.5 *:font-medium">
                   <th class="w-8 pl-4!"><span class="sr-only">Line</span></th><th class="min-w-36">Type</th><th class="min-w-52">Account</th><th class="min-w-36">Note</th>
                   <th v-for="d in columns" :key="d.id" class="min-w-36">{{ d.name }}</th>
+                  <th v-if="hasTax" class="min-w-36">Tax</th>
                   <th v-if="hasOtherCurrency" class="min-w-32 text-right">In its currency</th>
                   <th class="min-w-32 text-right">Debit</th><th class="min-w-32 text-right">Credit</th><th class="w-10"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -441,6 +468,14 @@ async function post(f: NonNullable<typeof form.value>) {
                     <select class="input mt-0" :value="valueOf(l, d)" :disabled="ruleOf(l, d)?.rule === 'blocked'" :aria-label="`${d.name} of line ${i + 1}`" @change="setValue(l, d, Number(($event.target as HTMLSelectElement).value))">
                       <option value="">{{ ruleOf(l, d)?.rule === 'blocked' ? 'Not used' : ['required', 'within'].includes(ruleOf(l, d)?.rule ?? '') ? 'Choose' : 'None' }}</option>
                       <option v-for="{ row: v, depth } in inOrder(d.values)" v-show="v.active || v.id === valueOf(l, d)" :key="v.id" :value="v.id" :disabled="v.group || !v.active">{{ indent(depth) }}{{ v.name }}</option>
+                    </select>
+                  </td>
+                  <td v-if="hasTax">
+                    <select v-if="!l.type" class="input mt-0" :value="l.tax ? `${l.tax.side} ${l.tax.codeId}` : ''" :aria-label="`Tax of line ${i + 1}`" @change="setTax(l, ($event.target as HTMLSelectElement).value)">
+                      <option value="">No tax</option>
+                      <optgroup v-for="s in taxChoices(l)" :key="s.side" :label="s.name">
+                        <option v-for="c in s.codes" :key="c.id" :value="`${s.side} ${c.id}`">{{ [c.code, taxRateText(rateOn(c, form.date)?.rate ?? null)].filter(Boolean).join(', ') }}</option>
+                      </optgroup>
                     </select>
                   </td>
                   <td v-if="hasOtherCurrency">

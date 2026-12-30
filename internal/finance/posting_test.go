@@ -718,10 +718,19 @@ func TestFirstPostingLocksSetup(t *testing.T) {
 }
 
 func TestTenantsAreSeparate(t *testing.T) {
-	l := newLedger(t)
+	l := newTaxLedger(t)
 	l.post("RENT 10", "BANK -10")
+	l.admin(`INSERT INTO tax_settings VALUES (1, 1, 'document');
+		INSERT INTO tax_groups (tenant_id, kind, code, name) VALUES (1, 'party', 'P', 'P');
+		INSERT INTO item_categories (tenant_id, code, name) VALUES (1, 'C', 'C');
+		INSERT INTO tax_rules (tenant_id, company_id, side) VALUES (1, 1, 'sales');
+		INSERT INTO account_rules (tenant_id, company_id, role, account_id) SELECT 1, 1, 'cost', account_id FROM accounts WHERE code = 'RENT'`)
+	if _, err := l.send(l.request(l.taxed("100", "16", fields{}), l.line("VATIN 16"), l.line("BANK -116"))); err != nil {
+		t.Fatal(err)
+	}
 	l.must(l.db.InTenant(ctx, 2, func(tx pgx.Tx) error {
-		for _, table := range []string{"gl_batches", "gl_entries", "gl_balances", "dimension_rules", "journal_drafts"} {
+		for _, table := range []string{"gl_batches", "gl_entries", "gl_balances", "dimension_rules", "journal_drafts", "tax_codes", "tax_rates", "tax_settings",
+			"tax_groups", "item_categories", "tax_rules", "account_rules", "tax_entries"} {
 			var n int
 			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
 				return err

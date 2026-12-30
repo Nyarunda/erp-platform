@@ -39,6 +39,8 @@ type DimensionRule struct {
 	DimensionID int32  `json:"dimensionId"`
 	Rule        string `json:"rule"`    // required, default, blocked, within or optional
 	ValueID     *int32 `json:"valueId"` // for default and within
+	// Document limits the rule to one kind of document, such as journal. Empty: all.
+	Document *string `json:"document"`
 }
 
 // PostingRules is everything that a company has set for posting.
@@ -46,11 +48,13 @@ type PostingRules struct {
 	PostingSettings
 	Posted bool            `json:"posted"` // whether the company has postings
 	Rules  []DimensionRule `json:"rules"`
+	// Documents are the kinds of document that a rule can be limited to.
+	Documents []DocumentType `json:"documents"`
 }
 
 // ReadPostingRules returns the settings and dimension rules of a company.
 func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) {
-	q, out := queries(s), PostingRules{Rules: []DimensionRule{}}
+	q, out := queries(s), PostingRules{Rules: []DimensionRule{}, Documents: documentTypes}
 	balancing, err := q.GetBalancing(s.Context(), companyID)
 	if err == nil {
 		out.Balancing = &Balancing{balancing.DimensionID, balancing.ClearingAccountID}
@@ -75,7 +79,7 @@ func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) 
 	}
 	rules, err := q.ListDimensionRules(s.Context(), companyID)
 	for _, r := range rules {
-		out.Rules = append(out.Rules, DimensionRule{r.RuleID, r.AccountID, r.DimensionID, r.Rule, r.ValueID})
+		out.Rules = append(out.Rules, DimensionRule{r.RuleID, r.AccountID, r.DimensionID, r.Rule, r.ValueID, r.Document})
 	}
 	return out, err
 }
@@ -171,23 +175,31 @@ func saveDimensionRule(s *access.Session, companyID, id int32, r DimensionRule) 
 	if !slices.Contains([]string{"required", "default", "blocked", "within", "optional"}, r.Rule) {
 		return access.Refuse(access.Invalid, "This rule does not exist.")
 	}
+	documents := ""
+	if r.Document != nil {
+		document, ok := findDocumentType(*r.Document)
+		if !ok {
+			return access.Refuse(access.Invalid, "This kind of document does not exist.")
+		}
+		documents = ", only for the document " + document.Name
+	}
 	q, action := queries(s), "dimension_rule.added"
 	var err error
 	if id == 0 {
 		err = q.AddDimensionRule(s.Context(), financedb.AddDimensionRuleParams{CompanyID: companyID,
-			AccountID: r.AccountID, DimensionID: r.DimensionID, Rule: r.Rule, ValueID: r.ValueID})
+			AccountID: r.AccountID, DimensionID: r.DimensionID, Rule: r.Rule, ValueID: r.ValueID, Document: r.Document})
 	} else {
 		action = "dimension_rule.changed"
 		var changed int64
 		changed, err = q.UpdateDimensionRule(s.Context(), financedb.UpdateDimensionRuleParams{CompanyID: companyID, RuleID: id,
-			AccountID: r.AccountID, DimensionID: r.DimensionID, Rule: r.Rule, ValueID: r.ValueID})
+			AccountID: r.AccountID, DimensionID: r.DimensionID, Rule: r.Rule, ValueID: r.ValueID, Document: r.Document})
 		if err == nil && changed == 0 {
 			return access.Refuse(access.NotFound, "This rule does not exist.")
 		}
 	}
 	if err != nil {
 		return explain(err, map[string]string{
-			"dimension_rules_once":      "There is already a rule for this dimension on this account. Change that one.",
+			"dimension_rules_once":      "There is already a rule for this dimension and document on this account. Change that one.",
 			"dimension_rules_value":     "Choose a value for Default and Within, and none for the other rules.",
 			"dimension_rules_account":   "Choose an account of this company.",
 			"dimension_rules_dimension": "Choose a dimension that this company uses.",
@@ -203,7 +215,7 @@ func saveDimensionRule(s *access.Session, companyID, id int32, r DimensionRule) 
 	if r.ValueID != nil {
 		value = " " + names.values[*r.ValueID]
 	}
-	return s.Record(action, "%s: %s %s%s on %s", names.company.Code, names.dimensions[r.DimensionID], r.Rule, value, names.place(r.AccountID))
+	return s.Record(action, "%s: %s %s%s on %s%s", names.company.Code, names.dimensions[r.DimensionID], r.Rule, value, names.place(r.AccountID), documents)
 }
 
 // RemoveDimensionRule removes a rule of a company.

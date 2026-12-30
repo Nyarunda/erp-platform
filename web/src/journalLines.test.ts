@@ -61,7 +61,7 @@ test('turns rows into lines', () => {
   ])
   expect(got.problems).toEqual([])
   expect(got.unused).toEqual(['Cost code'])
-  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '' }
+  const line = { type: '', note: '', debit: '', credit: '', currencyAmount: '', tax: null }
   expect(got.lines).toEqual([
     { ...line, accountId: 6, note: 'Shop 1', debit: '1,250.50', valueIds: [32] },
     { ...line, accountId: 1, credit: '1250.5', valueIds: [33] },
@@ -73,7 +73,7 @@ test('names every problem with its row', () => {
   const { problems } = read([
     head, ['9999', '1', '', ''], ['1100', '1', '', ''], ['6000', '1', '', ''], ['6200', '1', '', ''], ['', '1', '', ''],
     ['6100', '-5', '', ''], ['6100', '1', '1', ''], ['6100', '', '', ''], ['6100', '1', '', 'Coast'], ['6100', '1.00001', '', ''], ['6100', '1', '', 'NBO'],
-  ], [{ id: 1, accountId: 6, dimensionId: 3, rule: 'blocked', valueId: null }])
+  ], [{ id: 1, accountId: 6, dimensionId: 3, document: null, rule: 'blocked', valueId: null }])
   expect(problems).toEqual([
     'Row 2: there is no account 9999.',
     'Row 3: 1100 Customers is a control account, so a journal cannot use it.',
@@ -102,7 +102,7 @@ test('finds each account in its own type', () => {
   expect(good.problems).toEqual([])
   expect(good.lines.map((l) => [l.type, l.accountId])).toEqual([['customer', 6], ['bank', 8], ['', 6], ['', 6]])
   // Account 3 is the ledger account of the customers, so its rules count for them.
-  const blocked: DimensionRule = { id: 1, accountId: 3, dimensionId: 3, rule: 'blocked', valueId: null }
+  const blocked: DimensionRule = { id: 1, accountId: 3, dimensionId: 3, document: null, rule: 'blocked', valueId: null }
   expect(from([['Customer', '6100', '1', ''], ['Customer', 'C2', '1', ''], ['', '1100', '1', ''], ['Member', 'C1', '1', ''], ['Customer', 'C1', '1', '', 'NBO']], [blocked]).problems).toEqual([
     'Row 2: there is no customer 6100.',
     'Row 3: C2 Juma Traders is switched off, so a journal cannot use it.',

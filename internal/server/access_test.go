@@ -187,6 +187,14 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"PUT /api/companies/1/sub-accounts/1": false, "DELETE /api/companies/1/sub-accounts/1": false,
 	"POST /api/companies/1/posting-groups": false, "PUT /api/companies/1/posting-groups/1": false, "DELETE /api/companies/1/posting-groups/1": false,
 
+	"GET /api/item-setup": false, "POST /api/tax-groups": false, "PUT /api/tax-groups/1": false, "DELETE /api/tax-groups/1": false,
+	"POST /api/item-categories": false, "PUT /api/item-categories/1": false, "DELETE /api/item-categories/1": false,
+	"GET /api/companies/1/tax": false, "PUT /api/companies/1/tax": false,
+	"POST /api/companies/1/tax-codes": false, "PUT /api/companies/1/tax-codes/1": false, "DELETE /api/companies/1/tax-codes/1": false,
+	"POST /api/companies/1/tax-rules": false, "PUT /api/companies/1/tax-rules/1": false, "DELETE /api/companies/1/tax-rules/1": false,
+	"GET /api/companies/1/account-rules": false, "POST /api/companies/1/account-rules": false,
+	"PUT /api/companies/1/account-rules/1": false, "DELETE /api/companies/1/account-rules/1": false, "POST /api/companies/1/try-rules": false,
+
 	"GET /api/companies/1/trial-balance": false, "GET /api/companies/1/ledger": false,
 
 	"GET /api/reports": false, "POST /api/reports": false, "GET /api/reports/1": false, "PUT /api/reports/1": false,
@@ -210,7 +218,7 @@ var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up
 
 func TestEveryAddressIsListed(t *testing.T) {
 	var source []byte
-	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "reports.go", "subaccounts.go", "approvals.go"} {
+	for _, name := range []string{"access.go", "finance.go", "journals.go", "ledger.go", "reports.go", "subaccounts.go", "policies.go", "approvals.go"} {
 		text, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

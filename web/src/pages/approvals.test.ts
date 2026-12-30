@@ -149,7 +149,7 @@ test('a flow keeps its values when it is changed, and flows can be put in order'
 
 const draft: Draft = {
   id: 7, version: 2, batchId: 4, date: '2026-01-31', reference: '', description: 'Rent', savedAt: '2026-01-05T09:00:00Z', savedBy: 'Asha', approval: null,
-  lines: [{ type: '', accountId: 6, note: '', debit: '10', credit: '', currencyAmount: '', valueIds: [] }, { type: '', accountId: 1, note: '', debit: '', credit: '10', currencyAmount: '', valueIds: [] }],
+  lines: [{ type: '', accountId: 6, note: '', debit: '10', credit: '', currencyAmount: '', valueIds: [], tax: null }, { type: '', accountId: 1, note: '', debit: '', credit: '10', currencyAmount: '', valueIds: [], tax: null }],
 }
 const account = { parentId: null, group: false, categoryId: 1, type: 'general', currency: null, active: true, control: false, keptFor: '' }
 function journals(drafts: Draft[]) {

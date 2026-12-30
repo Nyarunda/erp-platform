@@ -1,6 +1,7 @@
 import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, FileSpreadsheet, History, House, Landmark, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, Store, Truck, UserRoundCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import AccountRulesPage from './pages/AccountRulesPage.vue'
 import AccountsPage from './pages/AccountsPage.vue'
 import ActivityPage from './pages/ActivityPage.vue'
 import ApprovalPage from './pages/ApprovalPage.vue'
@@ -27,6 +28,7 @@ import StatementsPage from './pages/StatementsPage.vue'
 import StatusPage from './pages/StatusPage.vue'
 import SubAccountsPage from './pages/SubAccountsPage.vue'
 import SubstitutesPage from './pages/SubstitutesPage.vue'
+import TaxPage from './pages/TaxPage.vue'
 import TrialBalancePage from './pages/TrialBalancePage.vue'
 import UsersPage from './pages/UsersPage.vue'
 import { useSession } from './stores/session'
@@ -75,6 +77,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },
   { path: '/periods', component: PeriodsPage, meta: { menu: 'Periods', group: 'Finance', icon: CalendarDays, permission: 'periods.view' } },
   { path: '/finance-setup', component: FinanceSetupPage, meta: { menu: 'Finance setup', group: 'Finance', icon: Settings, permission: 'accounts.view' } },
+  { path: '/tax', component: TaxPage, meta: { permission: 'accounts.view' } },
+  { path: '/account-rules', component: AccountRulesPage, meta: { permission: 'accounts.view' } },
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', group: 'Set-up', icon: Building2, permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', group: 'Set-up', icon: Users, permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', group: 'Set-up', icon: ShieldCheck, permission: 'roles.manage' } },

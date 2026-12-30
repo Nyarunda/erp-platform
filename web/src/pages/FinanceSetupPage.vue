@@ -36,6 +36,8 @@ const otherPages = [
   { path: '/categories', name: 'Categories', hint: 'How accounts are grouped in reports', permission: 'accounts.view' },
   { path: '/dimensions', name: 'Dimensions', hint: 'What you compare results by, such as branch', permission: 'accounts.view' },
   { path: '/periods', name: 'Periods', hint: 'Fiscal years, and which months are open', permission: 'periods.view' },
+  { path: '/tax', name: 'Tax', hint: 'Tax codes with their rates, and which one counts', permission: 'accounts.view' },
+  { path: '/account-rules', name: 'Account rules', hint: 'Which account an invoice line posts to', permission: 'accounts.view' },
   { path: '/statement-setup', name: 'Statement setup', hint: 'The rows and columns of each statement, for all companies', permission: 'reports.manage' },
   { path: '/approval-setup', name: 'Approval setup', hint: 'Who approves what, for all companies', permission: 'approvals.manage' },
 ].filter((p) => session.canIn(p.permission))
@@ -50,6 +52,7 @@ const accountName = (id: number | null) => {
   return found ? `${found.code} ${found.name}` : 'All accounts'
 }
 const dimensionName = (id: number) => dimensions.value.find((d) => d.id === id)?.name ?? ''
+const documentName = (code: string | null) => (code === null ? 'All documents' : (stored.value?.documents.find((d) => d.code === code)?.name ?? code))
 const valueName = (r: DimensionRule) => dimensions.value.flatMap((d) => d.values).find((v) => v.id === r.valueId)?.name ?? ''
 
 const load = async () => {
@@ -97,7 +100,7 @@ const saveSettings = () => {
 
 function edit(rule?: DimensionRule) {
   error.value = ''
-  form.value = rule ? { ...rule } : { id: 0, accountId: null, dimensionId: dimensions.value[0]!.id, rule: 'required', valueId: null }
+  form.value = rule ? { ...rule } : { id: 0, accountId: null, dimensionId: dimensions.value[0]!.id, document: null, rule: 'required', valueId: null }
 }
 
 const change = (method: string, id: number, body?: DimensionRule) =>
@@ -184,7 +187,7 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
     <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="section-title">Dimension rules</h2>
-        <p class="hint">The nearest rule counts: that of the account itself, then of the group above it, then of all accounts.</p>
+        <p class="hint">The nearest rule counts: that of the account itself, then of the group above it, then of all accounts. In each of these places, a rule for one kind of document comes before a rule for all.</p>
       </div>
       <button v-if="mayChange && dimensions.length && !form" type="button" class="button" @click="edit()"><Plus class="size-4" aria-hidden="true" />Add rule</button>
     </div>
@@ -202,6 +205,13 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
           Dimension
           <select v-model="form.dimensionId" class="input" name="dimension" @change="form.valueId = null">
             <option v-for="d in dimensions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </label>
+        <label class="label">
+          Document
+          <select v-model="form.document" class="input" name="document">
+            <option :value="null">All documents</option>
+            <option v-for="d in stored?.documents" :key="d.code" :value="d.code">{{ d.name }}</option>
           </select>
         </label>
         <label class="label">
@@ -228,12 +238,13 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
     <div v-if="rules.length" class="card mt-4 overflow-x-auto p-0!">
       <table class="table">
         <thead>
-          <tr><th>Account or group</th><th>Dimension</th><th>Rule</th><th v-if="mayChange"><span class="sr-only">Actions</span></th></tr>
+          <tr><th>Account or group</th><th>Dimension</th><th>Document</th><th>Rule</th><th v-if="mayChange"><span class="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           <tr v-for="r in rules" :key="r.id">
             <td>{{ accountName(r.accountId) }}</td>
             <td>{{ dimensionName(r.dimensionId) }}</td>
+            <td>{{ documentName(r.document) }}</td>
             <td>{{ ruleWords[r.rule]?.name ?? r.rule }} <span class="font-medium">{{ valueName(r) }}</span></td>
             <td v-if="mayChange"><RowActions :name="`rule for ${dimensionName(r.dimensionId)} on ${accountName(r.accountId)}`" :busy="busy" @change="edit(r)" @remove="change('DELETE', r.id)" /></td>
           </tr>
