@@ -26,7 +26,9 @@ Open **Companies** and press **Add company**. Each company keeps its own books i
 Open **Categories** and press **Add category**. Categories group accounts for reports, and all your companies share them.
 
 - **Kind** is asset, liability, equity, income or expense. Everything inside a category has the same kind.
-- **Cash flow statement** and **IFRS 18 class** tell the later reports where the category belongs. You can set them later.
+- **Cash flow statement** says which part of the cash flow the category belongs to. Assets, liabilities and equity need it, or the cash flow cannot run. Income and costs usually take **Operating**.
+- Give the total depreciation of your equipment a category of its own, with **Operating**. The equipment itself takes **Investing**. The cash flow then adds depreciation back, because it moves no money.
+- **IFRS 18 class** is for later statements. You can set it later.
 
 ## Accounts
 
@@ -191,6 +193,48 @@ The first active flow that fits a document counts, so put exceptions above the g
 
 If a request says **Nobody can answer**, open it and press **Add an approver**.
 
+## Statements
+
+Open **Statements** for the balance sheet, income statement, cash flow and changes in equity. Choose the statement, the company and the period.
+
+- **Compare with** sets the other column: the period before, the same time last year, or the end of last year. A column stays empty when the company has no periods for all of its dates.
+- **Split by** shows a column for each region, branch or other value. **Not set** holds the lines without one. The parts add up to the total. **Show for each part** chooses which dates the parts show.
+- **Only for** limits the figures to a value. Choose more to add them. Values of one dimension add up. Values of two dimensions must both fit. Press a value under the choices to leave it out again.
+- **Press any underlined figure** to see the ledger lines behind it. A total without a line under it is made from the rows above it.
+- Amounts below zero are in brackets, and a dash is nil. Cents show only when an amount has them.
+- **Excel** saves a workbook with real numbers, and a sheet for each part. **Print or save as PDF** opens the print window of your browser. For many columns, choose landscape there.
+
+The marks above the figures say how sure they are:
+
+| Mark | Meaning |
+| --- | --- |
+| Balances, or Adds up | Both sides of the statement are equal |
+| Two sides differ | You see only a part of the books, or a journal has lines in different branches. Set a **Balancing dimension** in **Finance setup** to make every branch balance |
+| No account missing | Every account is in the statement exactly once |
+| Provisional | The period is not closed, so the figures can still change |
+
+When an account is missing, the statement names it and shows no figures. Give its category what it needs, or change the setup of the statement.
+
+The address holds everything you chose. Keep it as a bookmark to open the same view again.
+
+### Change a statement
+
+The four standard statements follow your account categories by themselves. To have other rows or columns, make a copy:
+
+1. Open **Statements**, press **Set up**, and press **Copy** at the statement that is nearest to what you need.
+2. Press **Change** at a row, or **Add row**. A row is an amount of accounts, a calculation or a heading. For accounts, choose categories, or every category of a kind.
+3. Set the **Columns**. One can also be a calculation with others, such as `NOW - BEFORE`.
+4. Press **Save draft**. The system says which accounts are missing or counted twice. Press **See the figures** to look at the draft.
+5. When nothing is wrong, press **Put into use**. Everyone who may see statements then finds it in the list.
+
+- **Calculations** use the codes of other rows, numbers, + − × ÷ and brackets, such as `(SALES - COSTS) ÷ SALES × 100`. Dividing by nil gives an empty cell.
+- **Turn the sign** makes a credit positive. Use it for income, costs, liabilities and equity, so that income is above zero and costs are below.
+- **Proof** is two calculations that must always be equal, such as total assets, and total liabilities and equity. It finds a total that forgets a row. Change it when you change the code of a row that it uses.
+- **Do not count this row** is for a row that repeats accounts of another row, such as a cost without a payment that you add back in the cash flow.
+- **Versions:** a change to a statement in use makes a new draft, and the old one stays in use until you put the draft into use. Older versions stay under **Versions**.
+
+All companies share the setup, so a statement must fit the accounts of each of them.
+
 ## Trial balance
 
 Open **Trial balance** and choose the company. It shows the opening balance, the debits and credits, and the closing balance of every account that has any. It starts with this fiscal year up to the current month.
@@ -214,7 +258,7 @@ A long ledger shows 100 lines at a time. Press **Show the next lines** for more.
 
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who adds customers needs **Manage customers, suppliers and bank accounts**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who adds customers needs **Manage customers, suppliers and bank accounts**. Someone who reads balances and their lines needs **See the ledger**. For a manager who needs only the statements, **See statements** is enough. **Manage statements** changes them for all companies. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 

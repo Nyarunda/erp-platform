@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Built: organisations, access, accounts, dimensions, periods, posting, journals, approvals, customers, suppliers, bank accounts, the trial balance and ledger detail. Next: roadmap item 7, statements. See the [handover note](docs/handover.md) |
+| State | Built: organisations, access, accounts, dimensions, periods, posting, journals, approvals, customers, suppliers, bank accounts, the trial balance, ledger detail and statements. Next: roadmap item 8, posting policies and tax codes. See the [handover note](docs/handover.md) |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 

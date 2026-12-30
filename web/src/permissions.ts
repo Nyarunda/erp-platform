@@ -15,6 +15,8 @@ export const permissionLabels: Record<string, { name: string; hint: string }> = 
   'posting.manage': { name: 'Manage finance setup', hint: 'Set the balancing dimension, the largest journal, the dimension rules, the groups of customers, suppliers and bank accounts, and the journal templates. Can be limited to one company' },
   'subaccounts.manage': { name: 'Manage customers, suppliers and bank accounts', hint: 'Add, change and remove them. Everyone who may see accounts can read them. Can be limited to one company' },
   'ledger.view': { name: 'See the ledger', hint: 'Read the trial balance and the ledger lines of every account. Can be limited to one company, or to one branch or other value' },
+  'reports.view': { name: 'See statements', hint: 'Read the balance sheet, the income statement and the other statements. Opening the lines behind a figure also needs See the ledger. Can be limited to one company, or to one branch or other value' },
+  'reports.manage': { name: 'Manage statements', hint: 'Copy and change the setup of statements, for all companies' },
   'approvals.view': { name: 'See all approvals', hint: 'Read every request for approval and its answers. Can be limited to one company' },
   'approvals.manage': { name: 'Manage approvals', hint: 'Set who approves what, set substitutes for others, and add an approver to a request. Includes seeing all approvals' },
   'activity.view': { name: 'See activity', hint: 'Read who signed in and who changed access or setup' },

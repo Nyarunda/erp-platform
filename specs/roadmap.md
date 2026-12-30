@@ -27,13 +27,13 @@ All of this is built, tested and on `main`. The right column is for the owner, a
 | [Journals from Excel, vouchers and more checks](features/journal-files-and-checks/requirements.md), asked for by the owner | The three [user scripts](features/journal-files-and-checks/user-tests.json) |
 | Item 5a, [approvals, substitutes and notifications](features/approvals/requirements.md), asked for by the owner on 30 December 2026. Journals use it first | The four [user scripts](features/approvals/user-tests.json), and the [open questions](features/approvals/requirements.md#open-questions) |
 | [Account types on journal lines](features/account-types/requirements.md): customers, suppliers and bank accounts, asked for by the owner on 30 December 2026. Taken forward from items 9 and 16 | The three [user scripts](features/account-types/user-tests.json), and the [open question](features/account-types/requirements.md#open-questions) |
+| Item 7, [report engine and common statements](features/report-engine/requirements.md) | The three [user scripts](features/report-engine/user-tests.json), and the [open questions](features/report-engine/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 7 | Report engine and common statements. [More](#item-7-report-engine-and-common-statements) | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup, and pass the [report cases](../docs/finance/report-cases.md) |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code, a tie between two rules is refused when saving, and a new rate changes no posted document |
 | 9 | Invoices and open items, on the customers and suppliers that exist already | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |
 | 10 | Payments and matching, on the bank accounts that exist already | Completes payables and receivables | Payments, advances, discounts and withholding tax post, can be unmatched, and a payment batch needs two people through the approval engine |
@@ -51,25 +51,6 @@ All of this is built, tested and on `main`. The right column is for the owner, a
 
 The setup screens for each area are part of its feature. So is its [period lock](../docs/finance/processes.md#period-locks), starting with item 9. Items 1 to 21 together are the first release. The tests for items 8 to 21 start from the list [accepted when](../docs/finance/processes.md#accepted-when).
 
-### Item 7: report engine and common statements
-
-Being built now. See the [handover note](../docs/handover.md#where-it-stands).
-
-Done when:
-
-1. Finance staff copy a standard statement, change its rows and columns on screen, and use it, with no code.
-2. The balance sheet, income statement, cash flow and changes in equity run for any company from setup.
-3. A definition cannot be activated while an account is missing or counted twice. The answer names the accounts.
-4. Every change makes a new version, and an older one can still be opened.
-5. Columns compare periods and years. A column without earlier data stays blank.
-6. A statement can be split by any level of a dimension, with a “not set” part, and limited to several values at once.
-7. Every figure opens the ledger lines behind it, on the ledger page that exists.
-8. A user who is limited to a branch gets that branch only, also behind a figure and in a file.
-9. A statement can be saved as Excel and PDF.
-10. A year-to-date statement on 5 million ledger lines appears within 2 seconds at the 95th percentile.
-
-Not in item 7: budget columns (item 15), issued reports that never change (item 20), statistics in formulas, scheduled reports, consolidation and IFRS 18 layouts.
-
 ### What the features built along the way change
 
 | Item | What exists already | What is left for it |
@@ -80,7 +61,8 @@ Not in item 7: budget columns (item 15), issued reports that never change (item 
 | 10, 16 | Bank accounts as records, also in another currency | Payments and statement lines point to them. Do not add a second list |
 | 9, 11 | Order of dimensions, and combinations that are not allowed. Both count for every module | Usual dimension values on customers, suppliers and items |
 | 14, 18 | Journal templates and batches, and the shared progress window | Recurring and reversing journals as runs. Templates never post by themselves |
-| 20 | `post_batch` refuses the class for closing a year, and `gl_batches.posted_xid` is stored for issued reports | A function that closes and reopens a year. Solve the [restore problem](features/posting-and-journals/plan.md#risks) of `posted_xid` first |
+| 15 | Statements with versioned rows and columns. A column says which period it shows | A column that shows budget or commitments instead of actual figures |
+| 20 | The [statements](features/report-engine/plan.md), without a button to issue one. `post_batch` refuses the class for closing a year, and `gl_batches.posted_xid` is stored for issued reports | A function that closes and reopens a year. Solve the [restore problem](features/posting-and-journals/plan.md#risks) of `posted_xid` first |
 | 21 | Journal lines from Excel | Loading open documents, stock and assets one by one, with a preview |
 
 ### Small things left open
@@ -100,7 +82,7 @@ Add each to the feature that needs it, or ask the owner: figures and tasks on th
 
 ## Before the first real client goes live
 
-The hosting feature brings most of these. It can be built at any time before go-live, next to items 7 to 21.
+The hosting feature brings most of these. It can be built at any time before go-live, next to items 8 to 21.
 
 | Needed | Why |
 | --- | --- |
@@ -137,7 +119,7 @@ Work goes on with the recommendation until the owner answers. Ask again before t
 | --- | --- | --- |
 | Must a reversal be approved when approvals are on? | No. It needs a reason and is recorded | A client switches approvals on |
 | Is Kenya the main market? | Yes, so shillings, M-Pesa and KRA rules come first | Item 8, for tax |
-| Which accounting standard? | A general layout first, then the first client's | Country layouts. Item 7 can start without it |
+| Which accounting standard? | A general layout first, then the first client's | Country layouts |
 | Average cost for stock? | Weighted average for each location, and no negative stock | Item 12 |
 
 Smaller questions with a default stand under **Open questions** in each feature, and under decisions to confirm in the [core](../docs/core/design.md#decisions-to-confirm) and [finance processes](../docs/finance/processes.md#decisions-to-confirm) designs.

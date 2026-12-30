@@ -2,7 +2,7 @@
 
 One ERP platform for many kinds of business. The core covers finance, items, inventory, procurement, fixed assets, payables, receivables and budgets. Apps for SACCOs, insurance, schools and others are built around it as clients need them. Differences between clients are setup, not code.
 
-**State:** organisations with their own databases, users, roles and sign-in work. So do accounts, dimensions, fiscal years, journals with templates, batches and Excel lines, approvals, customers, suppliers and bank accounts, and the trial balance with the ledger lines behind every amount. Statements such as the balance sheet come next. No client uses it yet. To start it, see [docs/running.md](docs/running.md).
+**State:** organisations with their own databases, users, roles and sign-in work. So do accounts, dimensions, fiscal years, journals with templates, batches and Excel lines, approvals, customers, suppliers and bank accounts, and the trial balance and statements such as the balance sheet, with the ledger lines behind every amount. Posting policies and tax codes come next. No client uses it yet. To start it, see [docs/running.md](docs/running.md).
 
 | Read | For |
 | --- | --- |

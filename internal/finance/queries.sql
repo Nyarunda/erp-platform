@@ -287,14 +287,17 @@ SELECT c.code, d.what::text AS what, d.difference::numeric AS difference
 FROM ledger_differences() d JOIN companies c USING (company_id) ORDER BY c.code, d.what LIMIT 100;
 
 -- name: ListTrialBalance :many
--- Adds up whole periods. chosen limits it to dimension values, and reach is what the user may see.
--- every_set says that neither of them limits anything, and then the list of sets is not needed.
+-- Adds up whole periods. reach is what the user may see. chosen has values of a number of dimensions,
+-- and a set must have one of each. without is a dimension that a set must not have. every_set says that
+-- nothing limits it, and then the list of sets is not needed.
 WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
-    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+    AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
+    AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
 )
 SELECT b.account_id,
   coalesce(sum(b.debit - b.credit) FILTER (WHERE p.ends < @from_day::date), 0)::numeric AS opening,
@@ -312,8 +315,10 @@ WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
-    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+    AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
+    AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
 ), points AS MATERIALIZED (
   -- Each sum takes what comes before its point. starts is the first day of the period that has the point.
   SELECT x.*, (SELECT p.starts FROM periods p WHERE p.company_id = @company_id AND x.day BETWEEN p.starts AND p.ends) AS starts
@@ -423,8 +428,10 @@ WITH sets AS MATERIALIZED (
   SELECT d.dimension_set_id FROM dimension_sets d
   WHERE (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
           WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
-    AND (sqlc.narg(chosen)::int[] IS NULL OR EXISTS (SELECT FROM dimension_set_entries s
-          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (sqlc.narg(chosen)::int[])))
+    AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
+    AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+          WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
 ), lines AS (
   SELECT e.* FROM gl_entries e
   WHERE e.company_id = @company_id AND e.sub_account_id = @sub_account_id::int AND e.posting_date <= @to_day::date
@@ -453,3 +460,111 @@ SELECT s.opening_debit::numeric AS opening_debit, s.opening_credit::numeric AS o
 FROM sums s LEFT JOIN page e ON true
 LEFT JOIN gl_batches b ON b.tenant_id = e.tenant_id AND b.company_id = e.company_id AND b.batch_id = e.batch_id
 ORDER BY e.posting_date, e.batch_id, e.line_no;
+
+-- name: ListReports :many
+SELECT report_id, name, statement, is_standard FROM reports ORDER BY report_id;
+
+-- name: ListReportVersions :many
+SELECT v.report_id, v.version, v.status, v.saved_at, coalesce(u.name, '')::text AS saved_by FROM report_versions v
+LEFT JOIN users u ON u.tenant_id = v.tenant_id AND u.user_id = v.saved_by ORDER BY v.report_id, v.version DESC;
+
+-- name: GetReport :one
+SELECT name, statement, is_standard FROM reports WHERE report_id = @report_id;
+
+-- name: LockReport :one
+-- Changes to one definition wait for each other.
+SELECT name, statement, is_standard FROM reports WHERE report_id = @report_id FOR UPDATE;
+
+-- name: GetReportVersion :one
+-- Without a version it is the one in use.
+SELECT version, status, revision, layout FROM report_versions
+WHERE report_id = @report_id AND (version = sqlc.narg(version)::int OR (sqlc.narg(version)::int IS NULL AND status = 'active'));
+
+-- name: AddReport :one
+INSERT INTO reports (tenant_id, name, statement) VALUES (current_tenant_id(), @name, @statement) RETURNING report_id;
+
+-- name: RenameReport :exec
+UPDATE reports SET name = @name WHERE report_id = @report_id;
+
+-- name: AddReportDraft :one
+INSERT INTO report_versions (tenant_id, report_id, version, layout, saved_by)
+SELECT current_tenant_id(), @report_id::int, coalesce(max(version), 0) + 1, @layout, @user_id::int FROM report_versions WHERE report_id = @report_id::int
+RETURNING version;
+
+-- name: UpdateReportDraft :one
+UPDATE report_versions SET layout = @layout, revision = revision + 1, saved_by = @user_id::int, saved_at = now()
+WHERE report_id = @report_id AND version = @version AND status = 'draft' AND revision = @revision RETURNING revision;
+
+-- name: DeleteReportDraft :execrows
+DELETE FROM report_versions WHERE report_id = @report_id AND status = 'draft';
+
+-- name: DeleteReportWithoutVersions :exec
+DELETE FROM reports r WHERE r.report_id = @report_id AND NOT EXISTS (SELECT FROM report_versions v WHERE v.tenant_id = r.tenant_id AND v.report_id = r.report_id);
+
+-- name: RetireReport :execrows
+UPDATE report_versions SET status = 'retired' WHERE report_id = @report_id AND status = 'active';
+
+-- name: ActivateReport :execrows
+UPDATE report_versions SET status = 'active' WHERE report_id = @report_id AND version = @version AND status = 'draft';
+
+-- name: DeleteReportCategories :exec
+DELETE FROM report_categories WHERE report_id = @report_id AND version = @version;
+
+-- name: AddReportCategories :exec
+INSERT INTO report_categories (tenant_id, report_id, version, category_id)
+SELECT DISTINCT current_tenant_id(), @report_id::int, @version::int, unnest(@category_ids::int[]);
+
+-- name: ListAllAccounts :many
+-- The accounts of every company that can have lines.
+SELECT c.code AS company, a.account_id, a.company_id, a.code, a.name, a.category_id, a.kind FROM accounts a JOIN companies c USING (tenant_id, company_id)
+WHERE NOT a.is_group AND (sqlc.narg(company_id)::int IS NULL OR a.company_id = sqlc.narg(company_id)) ORDER BY c.code, a.code;
+
+-- name: TuneForStatement :exec
+-- Settings for the rest of this transaction. ReadStatement turns a million balances into a few thousand sums.
+-- The database expects far more sums than there are, and would first sort every balance, on disk. One plan for
+-- every question would be a hundred times slower, because the choices of the user decide what is fast.
+SELECT set_config('enable_sort', 'off', true), set_config('work_mem', '32MB', true), set_config('jit', 'off', true),
+  set_config('plan_cache_mode', 'force_custom_plan', true);
+
+-- name: ReadStatement :many
+-- Adds up whole periods for several columns at once, so that all of them see one state of the ledger.
+-- Each dimension set belongs to one part: that of its value in split_values, or 0. every_set says that
+-- nothing limits or splits it. only_movement leaves out earlier periods when no row needs them.
+WITH needed AS MATERIALIZED (
+  -- The periods of all columns. Those between the same two dates count alike everywhere, and make one stretch.
+  SELECT p.period_id, p.starts, p.ends, width_bucket(p.starts, ARRAY(SELECT DISTINCT day FROM unnest(@from_days::date[] || @year_days::date[]
+    || ARRAY(SELECT t + 1 FROM unnest(@to_days::date[]) t)) day ORDER BY day)) AS stretch
+  FROM periods p
+  WHERE p.company_id = @company_id AND EXISTS (SELECT FROM generate_subscripts(@from_days::date[], 1) i
+    WHERE p.ends <= (@to_days::date[])[i] AND (p.starts >= (@from_days::date[])[i] OR NOT @only_movement::boolean))
+), amounts AS MATERIALIZED (
+  -- Reads each balance once, whatever the number of columns. OFFSET 0 and coalesce keep the sets
+  -- apart, so that the database looks up the few sets for each balance and not the other way round.
+  SELECT b.account_id, n.stretch, coalesce(s.part, 0) AS part, b.batch_class = 'closing' AS closes, sum(b.debit - b.credit) AS amount
+  FROM gl_balances b JOIN needed n USING (period_id) LEFT JOIN (
+    SELECT d.dimension_set_id, coalesce((SELECT (@split_parts::int[])[array_position(@split_values::int[], s.value_id)] FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@split_values::int[])), 0)::int AS part
+    FROM dimension_sets d
+    WHERE NOT @every_set::boolean
+      AND (@everything::boolean OR EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@reach::int[])))
+      AND (@dimensions::int = 0 OR @dimensions::int = (SELECT count(*) FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.value_id = ANY (@chosen::int[])))
+      AND (@without::int = 0 OR NOT EXISTS (SELECT FROM dimension_set_entries s
+            WHERE s.tenant_id = d.tenant_id AND s.dimension_set_id = d.dimension_set_id AND s.dimension_id = @without::int))
+    OFFSET 0
+  ) s USING (dimension_set_id)
+  WHERE b.company_id = @company_id AND b.account_id = ANY (@account_ids::int[]) AND b.period_id = ANY (ARRAY(SELECT period_id FROM needed))
+    AND (@every_set::boolean OR coalesce(s.part, -1) >= 0)
+  GROUP BY 1, 2, 3, 4
+)
+SELECT c.col::int AS col, a.account_id, a.part::int AS part,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts < (@from_days::date[])[c.col]), 0)::numeric AS opening,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= (@from_days::date[])[c.col] AND NOT a.closes), 0)::numeric AS movement,
+  coalesce(sum(a.amount) FILTER (WHERE t.starts >= (@year_days::date[])[c.col]), 0)::numeric AS this_year,
+  sum(a.amount)::numeric AS closing
+FROM generate_subscripts(@from_days::date[], 1) AS c (col)
+JOIN (SELECT stretch, min(starts) AS starts, max(ends) AS ends FROM needed GROUP BY stretch) t
+  ON t.ends <= (@to_days::date[])[c.col] AND (t.starts >= (@from_days::date[])[c.col] OR NOT @only_movement::boolean)
+JOIN amounts a USING (stretch)
+GROUP BY 1, 2, 3;

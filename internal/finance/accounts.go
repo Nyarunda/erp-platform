@@ -103,8 +103,9 @@ func RemoveCategory(s *access.Session, id int32) error {
 	row, err := queries(s).DeleteCategory(s.Context(), id)
 	if err != nil {
 		return explainRemoval(err, "category", map[string]string{
-			"account_categories_parent": "There are other categories inside this one. Move or remove them first.",
-			"accounts_category":         "Some accounts use this category. Give them another one first.",
+			"account_categories_parent":  "There are other categories inside this one. Move or remove them first.",
+			"accounts_category":          "Some accounts use this category. Give them another one first.",
+			"report_categories_category": "A statement uses this category, so it stays. An older version of a statement counts too.",
 		})
 	}
 	return s.Record("category.removed", "%s %s", row.Code, row.Name)
