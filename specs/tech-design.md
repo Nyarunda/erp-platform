@@ -65,6 +65,7 @@ Modules and apps call the finance engine through its interfaces and never write 
 | Accounts and categories | Accounts form a tree for each company; categories form one tree for the organisation. The category gives the kind | Reports keep working when a chart changes | Built in item 3 |
 | Periods | A period is not open yet, open, adjusting or closed. Only database functions change it, and they refuse a wrong order | A wrong date cannot post into a future month, and no program mistake can reopen a reported one | Built in item 4 |
 | Posting | Two database functions write the ledger, `post_batch` and `reverse_batch`. The server's role can only call them. A refusal names a rule, and the server makes the sentence | No program mistake can write a wrong entry, and every module gets the same checks | Built in item 5 |
+| Balance on any date | The stored balances of earlier periods plus the entries of the current one. One statement reads the balances and the lines | Ledger detail stays fast on a large ledger, and its lines always add up | Built in item 6 |
 | Work on many documents | The page sends one request for each and shows the progress. Each document is saved by itself | Nobody waits for a long job, it can stop at any point, and there is no background job to get stuck | Built with journal batches |
 | Backend | Go | Owner's choice. One program file to install, in our cloud or on a client's server | Decided 30 December 2026 |
 | Frontend | Vue with Tailwind CSS | Owner's choice | Decided 30 December 2026 |

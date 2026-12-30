@@ -27,7 +27,20 @@ There is no database change. The tables and the index on account and date are th
 3. Speed on a large ledger
 4. Guide, changelog and roadmap
 
+## Speed
+
+Measured on 5 million invented ledger lines, on one PostgreSQL 16 machine with the data in memory:
+
+| View | Median |
+| --- | --- |
+| Trial balance of a year | 14 ms |
+| Ledger of an account with 2.5 million lines | 12 to 47 ms |
+| Ledger of a group with all 5 million lines | 73 to 141 ms |
+| The same group for one dimension value, all years | 1.3 seconds |
+
+The lines of a group are taken from each account's index and then merged. Sorting them all took up to 4 seconds.
+
 ## Risks
 
-- **A group with very many lines in the range** has to be sorted by date over several accounts. Measured in slice 3.
+- **A group for one dimension value over all years** is the slowest view, because it searches lines for that value. It stays under 2 seconds here. Measure it again on the target server.
 - **A backdated posting while someone reads further** changes the balances of later pages. Loading the page again shows it.

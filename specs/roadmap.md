@@ -17,6 +17,7 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Item 3, [accounts, categories and dimensions](features/accounts-and-dimensions/requirements.md) | The three [user scripts](features/accounts-and-dimensions/user-tests.json), and the [open questions](features/accounts-and-dimensions/requirements.md#open-questions) |
 | Item 4, [fiscal years and periods](features/fiscal-years-and-periods/requirements.md) | The two [user scripts](features/fiscal-years-and-periods/user-tests.json), and the [open questions](features/fiscal-years-and-periods/requirements.md#open-questions) |
 | Item 5, [posting service and journals](features/posting-and-journals/requirements.md) | The three [user scripts](features/posting-and-journals/user-tests.json) |
+| Item 6, [trial balance and ledger detail](features/trial-balance-and-ledger/requirements.md) | The two [user scripts](features/trial-balance-and-ledger/user-tests.json), and the [open questions](features/trial-balance-and-ledger/requirements.md#open-questions) |
 | [Journal templates, batches and progress](features/journal-batches/requirements.md), asked for by the owner | The three [user scripts](features/journal-batches/user-tests.json) |
 | [Dimension order and combinations](features/dimension-combinations/requirements.md), asked for by the owner on 30 December 2026 | The two [user scripts](features/dimension-combinations/user-tests.json), and the [open question](features/dimension-combinations/requirements.md#open-questions) |
 | [App design](features/app-design/requirements.md): side menu, light and dark colours, phone width | The two [user scripts](features/app-design/user-tests.json) |
@@ -25,7 +26,6 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |
 | 9 | Invoices and open items | Procurement ends in a supplier invoice, so this comes first | Service invoices, credit notes and instalments post, and aged balances equal the control account on any date |

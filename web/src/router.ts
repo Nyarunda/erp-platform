@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Settings, ShieldCheck, Users } from '@lucide/vue'
+import { BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
@@ -10,6 +10,7 @@ import FinanceSetupPage from './pages/FinanceSetupPage.vue'
 import HomePage from './pages/HomePage.vue'
 import JournalPage from './pages/JournalPage.vue'
 import JournalsPage from './pages/JournalsPage.vue'
+import LedgerPage from './pages/LedgerPage.vue'
 import NewJournalPage from './pages/NewJournalPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
 import PeriodsPage from './pages/PeriodsPage.vue'
@@ -17,6 +18,7 @@ import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import StatusPage from './pages/StatusPage.vue'
+import TrialBalancePage from './pages/TrialBalancePage.vue'
 import UsersPage from './pages/UsersPage.vue'
 import { useSession } from './stores/session'
 
@@ -47,6 +49,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/journals', component: JournalsPage, meta: { menu: 'Journals', group: 'Finance', icon: NotebookPen, permission: 'journals.view' } },
   { path: '/journals/new', component: NewJournalPage, meta: { permission: 'journals.post' } },
   { path: '/journals/:id(\\d+)', component: JournalPage, meta: { permission: 'journals.view' } },
+  { path: '/trial-balance', component: TrialBalancePage, meta: { menu: 'Trial balance', group: 'Finance', icon: Scale, permission: 'ledger.view' } },
+  { path: '/ledger', component: LedgerPage, meta: { menu: 'Ledger', group: 'Finance', icon: BookOpen, permission: 'ledger.view' } },
   { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', group: 'Finance', icon: ListTree, permission: 'accounts.view' } },
   { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', group: 'Finance', icon: ChartNoAxesGantt, permission: 'accounts.view' } },
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', group: 'Finance', icon: Layers, permission: 'accounts.view' } },

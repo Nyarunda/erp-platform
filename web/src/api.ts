@@ -236,6 +236,64 @@ export interface Entry {
   values: { id: number; dimension: string; column: number | null; code: string; name: string }[]
 }
 
+/** An amount in the debit and the credit column. */
+export interface Sides {
+  debit: string
+  credit: string
+}
+
+/** The balance before a range, what was posted in it and the balance after it. */
+export interface Amounts {
+  opening: Sides
+  movement: Sides
+  closing: Sides
+}
+
+export interface BalanceRow extends Amounts {
+  id: number
+  code: string
+  name: string
+  parentId: number | null
+  /** A group has the net balance of everything inside it. */
+  group: boolean
+}
+
+export interface TrialBalance {
+  rows: BalanceRow[]
+  /** Of the accounts, not of the groups. */
+  total: Amounts
+  /** False when the user's access is limited. */
+  complete: boolean
+}
+
+export interface LedgerLine {
+  batchId: number
+  line: number
+  date: string
+  document: string
+  /** The batch can be opened as a journal. */
+  journal: boolean
+  reference: string
+  description: string
+  note: string
+  account: string
+  values: Entry['values']
+  debit: string
+  credit: string
+  /** After this line. */
+  balance: Sides
+  currency: string
+  currencyAmount: string
+}
+
+export interface Ledger extends Amounts {
+  lines: LedgerLine[]
+  /** To ask for the lines after these. Empty when there are no more. */
+  next: string
+  /** False when the user's access is limited. */
+  complete: boolean
+}
+
 export interface DimensionRule {
   id: number
   /** An account or a group. Empty means all accounts. */
