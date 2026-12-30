@@ -10,3 +10,4 @@
 | 6 | A user limited to a branch | They type a reference of another branch | They learn nothing about it | `TestReferenceUsedBefore` |
 | 7 | A saved draft, and a change in setup that forbids it | It is checked or posted | It is refused with the reason | `TestDraftIsCheckedAgain` |
 | 8 | Another organisation | It reads the new table | Nothing is seen | `TestTenantsAreSeparate` |
+| 9 | Two postings at the same moment with the same two new combinations of values, in opposite order | Both are saved | Neither fails | `TestNewSetsInOppositeOrder` |
