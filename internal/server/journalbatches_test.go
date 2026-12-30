@@ -1,7 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,6 +127,10 @@ func TestCheckSavesNothing(t *testing.T) {
 	s, _ := newShop(t)
 	good := s.draft(nil, line(s.rent, "10", ""), line(s.bank, "", "10"))
 	bad := s.draft(nil, line(s.rent, "10", ""), line(s.debtors, "", "10"))
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
 	s.send("POST", s.postOf(good), tryDraft{1, true}, nil)
 	if status := s.send("POST", s.postOf(good), tryDraft{1, true}, nil); status != 200 {
 		t.Errorf("check a good draft: %d", status)
@@ -134,6 +141,9 @@ func TestCheckSavesNothing(t *testing.T) {
 	}
 	if got := list[finance.Draft](s.browser, s.path+"/journal-drafts"); len(got) != 2 {
 		t.Errorf("a check removed a draft: %+v", got)
+	}
+	if strings.Contains(log.String(), "journal.posted") {
+		t.Error("a check is in the server log as a posting")
 	}
 	var ref finance.JournalRef
 	if s.send("POST", s.postOf(good), tryDraft{1, false}, &ref); ref.Number != "JV-00001" {

@@ -78,6 +78,7 @@ Open **Finance setup** and choose the company. Everything that steers its postin
 
 - **Balancing dimension** makes every value of a dimension, such as every branch, balance by itself. Choose a **Clearing account** for it. Every line then needs a branch. When a journal crosses branches, the system adds the clearing lines. Once something is posted, a change needs a reason, and earlier journals keep their lines.
 - **Largest journal** stops typing mistakes, such as a nil too many.
+- **Refuse dates after today** stops a wrong month or year. Choose the time zone that says when a new day starts.
 - **Add rule** says what lines need for a dimension. Choose one account, a group, or all accounts. The nearest rule counts.
 
 | Rule | A line |
@@ -103,6 +104,14 @@ A journal records what no other page does, such as a correction.
 | Finish later, or let a colleague post it | **Save draft**. A draft has no number and is not in the books |
 | Correct a posted journal | Open it, press **Reverse** and give a reason. This posts the opposite, and the first journal stays as it is. Then post the right one |
 | Post something like it again | Open it and press **Copy** |
+| Print a voucher to sign | Open it and press **Print** |
+
+### Lines from Excel
+
+1. In Excel, put the headings in the first row: Account, Note, Debit, Credit, and a column for each dimension, such as Branch. For an account in another currency, add Currency amount.
+2. On **New journal**, press **Load from Excel** and choose the workbook. It must be an `.xlsx` file. Only its first sheet is read.
+3. If something does not fit, nothing is loaded, and the page names each row to correct.
+4. Look at the lines, then press **Save draft** or **Post journal**. Nothing is saved before that.
 
 ### Templates
 
@@ -114,12 +123,14 @@ A batch holds the drafts that belong together, such as the rent of all shops.
 
 1. On **Journals**, press **New batch** and type a name.
 2. Press **Add journal** in the batch, fill it in and press **Save draft**. Repeat this for each journal.
-3. Press **Check**. It tries every journal and saves nothing.
+3. Press **Check**. It tries every journal, saves nothing, and points out references that were used before.
 4. Press **Post all**. A window shows how far it is. You can press **Stop** at any time and go on later.
 
 Each journal is posted by itself, so colleagues can go on working. A journal with a problem stays in the batch, and the window says why. The empty batch can be used again.
 
 ### Good to know
+
+If a posted journal already has the same reference, **Before you post** names it. You can still post. What changed after a draft was saved, such as an account that is switched off, counts when you post it.
 
 A journal can be reversed once. In a month that is **Adjusting**, you need the permission **Post adjustments**. If your role is limited to a branch, you can post only lines of that branch and see only those lines. You can post 30 single journals in a minute.
 

@@ -12,6 +12,7 @@
 
 ## Decisions
 
+- **A check leaves no trace.** `Session.Try` undoes the work and also what it recorded. Before this, the server log named a check as a posting.
 - **The browser reads the workbook.** The server then needs no upload address and never opens a file from outside. A harmful file can only trouble the page of the person who chose it, and its size is limited before it is unpacked.
 - **Only `fflate` is added**, to unpack the file. It is small and needs nothing else. Reading the few parts that we need takes about sixty lines.
 - **Amounts stay text.** Excel itself keeps 15 digits, and stores 0.3 at times as 0.30000000000000004. The text is brought back to those 15 digits, as Excel shows it. An amount with more than four decimals is refused, never rounded.

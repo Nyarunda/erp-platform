@@ -215,14 +215,10 @@ func PostDraft(s *access.Session, companyID int32, draft DraftVersion, check boo
 	if !check {
 		return postJournal(s, companyID, key, in)
 	}
-	trial, err := s.Tx().Begin(s.Context()) // a savepoint
-	if err != nil {
-		return JournalRef{}, err
-	}
-	if _, err := postJournal(s, companyID, key, in); err != nil {
-		return JournalRef{}, err // the whole request is undone
-	}
-	return JournalRef{}, trial.Rollback(s.Context())
+	return JournalRef{}, s.Try(func() error {
+		_, err := postJournal(s, companyID, key, in)
+		return err
+	})
 }
 
 // DraftCheck is what a check of a draft that can be posted still points out.
