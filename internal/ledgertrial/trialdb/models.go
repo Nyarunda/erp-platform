@@ -9,6 +9,59 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type Activity struct {
+	TenantID   int32              `json:"tenant_id"`
+	ActivityID int64              `json:"activity_id"`
+	HappenedAt pgtype.Timestamptz `json:"happened_at"`
+	UserID     pgtype.Int4        `json:"user_id"`
+	Action     string             `json:"action"`
+	Detail     string             `json:"detail"`
+}
+
+type Company struct {
+	TenantID  int32  `json:"tenant_id"`
+	CompanyID int32  `json:"company_id"`
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	Currency  string `json:"currency"`
+}
+
+type Role struct {
+	TenantID        int32  `json:"tenant_id"`
+	RoleID          int32  `json:"role_id"`
+	Name            string `json:"name"`
+	IsAdministrator bool   `json:"is_administrator"`
+}
+
+type RoleAssignment struct {
+	TenantID     int32       `json:"tenant_id"`
+	AssignmentID int32       `json:"assignment_id"`
+	UserID       int32       `json:"user_id"`
+	RoleID       int32       `json:"role_id"`
+	CompanyID    pgtype.Int4 `json:"company_id"`
+}
+
+type RolePermission struct {
+	TenantID   int32  `json:"tenant_id"`
+	RoleID     int32  `json:"role_id"`
+	Permission string `json:"permission"`
+}
+
+type Session struct {
+	TenantID   int32              `json:"tenant_id"`
+	TokenHash  []byte             `json:"token_hash"`
+	UserID     int32              `json:"user_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
+}
+
+type Tenant struct {
+	TenantID  int32              `json:"tenant_id"`
+	Code      string             `json:"code"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrialLedgerEntry struct {
 	TenantID    int32           `json:"tenant_id"`
 	CompanyID   int32           `json:"company_id"`
@@ -16,4 +69,19 @@ type TrialLedgerEntry struct {
 	LineNo      int32           `json:"line_no"`
 	PostingDate pgtype.Date     `json:"posting_date"`
 	Amount      decimal.Decimal `json:"amount"`
+}
+
+type User struct {
+	TenantID       int32              `json:"tenant_id"`
+	UserID         int32              `json:"user_id"`
+	Email          string             `json:"email"`
+	Name           string             `json:"name"`
+	IsActive       bool               `json:"is_active"`
+	PasswordHash   pgtype.Text        `json:"password_hash"`
+	TotpSecret     []byte             `json:"totp_secret"`
+	TotpLastStep   int64              `json:"totp_last_step"`
+	SetupTokenHash []byte             `json:"setup_token_hash"`
+	SetupExpiresAt pgtype.Timestamptz `json:"setup_expires_at"`
+	FailedAttempts int32              `json:"failed_attempts"`
+	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
 }

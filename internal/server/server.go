@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/nyarunda/erp-platform/internal/access"
 )
 
 // Database is what the server needs to know about the database.
@@ -18,14 +20,19 @@ type Database interface {
 }
 
 // New returns the handler for all requests. pages holds the built Vue files.
-func New(db Database, pages fs.FS) http.Handler {
+func New(db Database, users *access.Service, pages fs.FS) http.Handler {
 	mux := http.NewServeMux()
+	(&api{access: users, wrong: newAddressLimit()}).routes(mux)
 	mux.HandleFunc("GET /api/health", health(db))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "This address does not exist.")
 	})
 	mux.HandleFunc("/", servePages(pages))
-	return securityHeaders(recoverPanics(mux))
+	otherSites := http.NewCrossOriginProtection()
+	otherSites.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "This request came from another website, so it was stopped.")
+	}))
+	return securityHeaders(recoverPanics(otherSites.Handler(mux)))
 }
 
 type healthStatus struct {

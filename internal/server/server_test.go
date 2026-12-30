@@ -21,7 +21,7 @@ func get(t *testing.T, ping func() error, address string) *httptest.ResponseReco
 		"assets/app.js": {Data: []byte("script")},
 	}
 	w := httptest.NewRecorder()
-	New(fakeDatabase{ping}, pages).ServeHTTP(w, httptest.NewRequest(http.MethodGet, address, nil))
+	New(fakeDatabase{ping}, nil, pages).ServeHTTP(w, httptest.NewRequest(http.MethodGet, address, nil))
 	return w
 }
 
