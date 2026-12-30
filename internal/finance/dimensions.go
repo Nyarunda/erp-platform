@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ type Dimension struct {
 	ID         int32   `json:"id"`
 	Code       string  `json:"code"`
 	Name       string  `json:"name"`
+	Column     *int32  `json:"column"`     // its place on lines; empty: shown only when needed
 	CompanyIDs []int32 `json:"companyIds"` // the companies that use it
 	Values     []Value `json:"values"`     // ignored when saving
 }
@@ -50,7 +52,7 @@ func Dimensions(s *access.Session) ([]Dimension, error) {
 	}
 	list := []Dimension{}
 	for _, d := range dimensions {
-		one := Dimension{d.DimensionID, d.Code, d.Name, d.CompanyIds, append([]Value{}, byDimension[d.DimensionID]...)}
+		one := Dimension{d.DimensionID, d.Code, d.Name, d.ColumnNo, d.CompanyIds, append([]Value{}, byDimension[d.DimensionID]...)}
 		if !all {
 			one.CompanyIDs = slices.DeleteFunc(one.CompanyIDs, func(c int32) bool { return !s.CanPartly(access.SeeAccounts, c) })
 			if len(one.CompanyIDs) == 0 {
@@ -87,13 +89,16 @@ func saveDimension(s *access.Session, id int32, d Dimension) error {
 	if err != nil {
 		return err
 	}
+	if d.Column != nil && *d.Column < 1 {
+		return access.Refuse(access.Invalid, "The column number is 1 or higher. Leave it empty to show this dimension only when it is needed.")
+	}
 	q, action := queries(s), "dimension.added"
 	if id == 0 {
-		id, err = q.AddDimension(s.Context(), financedb.AddDimensionParams{Code: code, Name: name})
+		id, err = q.AddDimension(s.Context(), financedb.AddDimensionParams{Code: code, Name: name, ColumnNo: d.Column})
 	} else {
 		action = "dimension.changed"
 		var changed int64
-		changed, err = q.UpdateDimension(s.Context(), financedb.UpdateDimensionParams{Code: code, Name: name, DimensionID: id})
+		changed, err = q.UpdateDimension(s.Context(), financedb.UpdateDimensionParams{Code: code, Name: name, ColumnNo: d.Column, DimensionID: id})
 		if err == nil && changed == 0 {
 			return access.Refuse(access.NotFound, "This dimension does not exist.")
 		}
@@ -118,7 +123,11 @@ func saveDimension(s *access.Session, id int32, d Dimension) error {
 	if len(companies) > 0 {
 		used = strings.Join(companies, ", ")
 	}
-	return s.Record(action, "%s %s, used by %s", code, name, used)
+	column := "no column"
+	if d.Column != nil {
+		column = fmt.Sprintf("column %d", *d.Column)
+	}
+	return s.Record(action, "%s %s, %s, used by %s", code, name, column, used)
 }
 
 // RemoveDimension removes a dimension that has no values.
@@ -224,8 +233,10 @@ func RemoveValue(s *access.Session, id int32) error {
 	row, err := queries(s).DeleteValue(s.Context(), id)
 	if err != nil {
 		return explainRemoval(err, "value", map[string]string{
-			"dimension_values_parent": "There are other values in this group. Move or remove them first.",
-			"role_assignments_value":  "The access of some users is limited to this value. Change those users first.",
+			"dimension_values_parent":             "There are other values in this group. Move or remove them first.",
+			"dimension_combinations_first_value":  usedInCombination,
+			"dimension_combinations_second_value": usedInCombination,
+			"role_assignments_value":              "The access of some users is limited to this value. Change those users first.",
 		})
 	}
 	return s.Record("dimension_value.removed", "%s %s", row.Code, row.Name)

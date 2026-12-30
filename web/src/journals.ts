@@ -1,4 +1,4 @@
-import type { Account, DimensionRule, Draft, JournalLine } from './api'
+import type { Account, Combination, Dimension, DimensionRule, Draft, JournalLine, Value } from './api'
 
 // Amounts are whole numbers of ten-thousandths, never floating point, so that sums are exact.
 const decimals = 4
@@ -49,6 +49,22 @@ export function ruleFor(rules: DimensionRule[], accounts: Account[], accountId: 
     if (found) return found
   }
   return own.find((r) => r.accountId === null)
+}
+
+/** The names of two values that may not be used together, if there are any among these. */
+export function notTogether(combinations: Combination[], dimensions: Dimension[], valueIds: number[]): [string, string] | undefined {
+  const chosen = (dimensionId: number, valueId: number | null): Value | undefined => {
+    const values = dimensions.find((d) => d.id === dimensionId)?.values ?? []
+    const found = values.find((v) => valueIds.includes(v.id))
+    for (let at = found; at; at = values.find((v) => v.id === at!.parentId)) if (valueId === null || at.id === valueId) return found
+    return undefined
+  }
+  for (const c of combinations) {
+    const first = chosen(c.firstDimensionId, c.firstValueId)
+    const second = chosen(c.secondDimensionId, c.secondValueId)
+    if (first && second) return [first.name, second.name]
+  }
+  return undefined
 }
 
 /** The words for each rule. The names on the left come from the server. */

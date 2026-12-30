@@ -464,6 +464,53 @@ func TestDimensionRules(t *testing.T) {
 	l.refused(err, "posting_value_off") // a default is checked too
 }
 
+func (l *ledger) stop(first, firstValue, second, secondValue string) {
+	l.t.Helper()
+	l.must(l.exec(`INSERT INTO dimension_combinations (tenant_id, first_dimension_id, first_value_id, second_dimension_id, second_value_id)
+		SELECT 1, (SELECT dimension_id FROM dimensions WHERE code = $1), (SELECT value_id FROM dimension_values WHERE code = $2),
+		  (SELECT dimension_id FROM dimensions WHERE code = $3), (SELECT value_id FROM dimension_values WHERE code = $4)`,
+		first, firstValue, second, secondValue))
+}
+
+func TestCombinations(t *testing.T) {
+	l := newLedger(t)
+	l.must(l.exec("INSERT INTO dimension_companies SELECT 1, dimension_id, 1 FROM dimensions WHERE code = 'FUND'"))
+	l.rule("PAY", "PRODUCT", "default", "LOANS")
+	old := l.post("BANK -10", "RENT 10 MSA LOANS")
+	l.stop("BRANCH", "COAST", "PRODUCT", "LOANS") // everything on the coast
+	l.stop("PRODUCT", "", "FUND", "")             // never both
+	for _, c := range []struct{ line, names string }{
+		{"RENT 10 MSA LOANS", "MSA (Branch) and LOANS (Product)"}, // this set was used before
+		{"PAY 10 MSA", "MSA (Branch) and LOANS (Product)"},        // by a default
+		{"RENT 10 NBO LOANS GRANT", "GRANT (Fund) and LOANS (Product)"},
+		{"RENT 10 NBO LOANS", ""},
+		{"RENT 10 MSA GRANT", ""},
+		{"RENT 10 MSA", ""},
+	} {
+		_, err := l.send(l.request(l.lines("BANK -10", c.line)...))
+		if c.names == "" {
+			l.must(err)
+			continue
+		}
+		l.refused(err, "posting_combination")
+		if broken, ok := err.(*pgconn.PgError); !ok || !strings.Contains(broken.Detail, `"`+c.names+`"`) {
+			t.Errorf("%s: got %+v", c.line, broken)
+		}
+	}
+	_, err := l.reverse(old, "2026-01-20", "normal")
+	l.must(err)
+	l.agrees()
+
+	// Another organisation sees nothing of it.
+	l.must(l.db.InTenant(ctx, 2, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM dimension_combinations").Scan(&n); err != nil || n != 0 {
+			t.Errorf("got %d combinations, %v", n, err)
+		}
+		return nil
+	}))
+}
+
 func TestBalancingDimension(t *testing.T) {
 	l := newLedger(t)
 	l.must(l.exec("INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id) SELECT 1, 1, dimension_id, $1 FROM dimensions WHERE code = 'BRANCH'", l.accounts["CLEARING"]))

@@ -227,6 +227,9 @@ func (p *person) fillFinance(value int32) {
 		  SELECT tenant_id, company_id, '1000', 'Bank', false, category_id, kind, 'bank' FROM companies JOIN account_categories USING (tenant_id);
 		INSERT INTO dimension_companies SELECT tenant_id, dimension_id, company_id FROM dimensions JOIN companies USING (tenant_id);
 		INSERT INTO dimension_rules (tenant_id, company_id, dimension_id, rule) SELECT tenant_id, company_id, dimension_id, 'optional' FROM dimension_companies;
+		INSERT INTO dimensions (tenant_id, code, name) SELECT DISTINCT tenant_id, 'OTHER', 'Other' FROM dimensions;
+		INSERT INTO dimension_combinations (tenant_id, first_dimension_id, second_dimension_id)
+		  SELECT tenant_id, min(dimension_id), max(dimension_id) FROM dimensions GROUP BY tenant_id;
 		INSERT INTO balancing_dimensions (tenant_id, company_id, dimension_id, clearing_account_id)
 		  SELECT tenant_id, company_id, dimension_id, account_id FROM dimensions d JOIN accounts a USING (tenant_id) WHERE d.code = 'BRANCH';
 		INSERT INTO journal_limits SELECT tenant_id, company_id, 1000 FROM companies;

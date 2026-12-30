@@ -105,6 +105,7 @@ type Entry struct {
 type EntryValue struct {
 	ID        int32  `json:"id"`
 	Dimension string `json:"dimension"`
+	Column    *int32 `json:"column"` // of the dimension
 	Code      string `json:"code"`
 	Name      string `json:"name"`
 }
@@ -175,7 +176,7 @@ func entries(s *access.Session, companyID int32, batchID int64, p access.Permiss
 		entry := Entry{e.LineNo, e.AccountID, e.Code + " " + e.Name, e.Note, e.Debit, e.Credit, e.TxnCurrency, e.TxnAmount, e.IsAutomatic, []EntryValue{}}
 		for _, v := range values {
 			if slices.Contains(e.ValueIds, v.ValueID) {
-				entry.Values = append(entry.Values, EntryValue{v.ValueID, v.Dimension, v.Code, v.Name})
+				entry.Values = append(entry.Values, EntryValue{v.ValueID, v.Dimension, v.ColumnNo, v.Code, v.Name})
 			}
 		}
 		list = append(list, entry)
