@@ -95,6 +95,25 @@ type DimensionValue struct {
 	ParentIsGroup bool        `json:"parent_is_group"`
 }
 
+type FiscalYear struct {
+	TenantID  int32       `json:"tenant_id"`
+	CompanyID int32       `json:"company_id"`
+	YearID    int32       `json:"year_id"`
+	Starts    pgtype.Date `json:"starts"`
+	Ends      pgtype.Date `json:"ends"`
+}
+
+type Period struct {
+	TenantID  int32       `json:"tenant_id"`
+	CompanyID int32       `json:"company_id"`
+	PeriodID  int32       `json:"period_id"`
+	YearID    int32       `json:"year_id"`
+	PeriodNo  int32       `json:"period_no"`
+	Starts    pgtype.Date `json:"starts"`
+	Ends      pgtype.Date `json:"ends"`
+	Status    string      `json:"status"`
+}
+
 type Role struct {
 	TenantID        int32  `json:"tenant_id"`
 	RoleID          int32  `json:"role_id"`

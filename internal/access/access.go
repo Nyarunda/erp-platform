@@ -30,6 +30,10 @@ const (
 	SeeAccounts      Permission = "accounts.view"
 	ManageAccounts   Permission = "accounts.manage"
 	ManageDimensions Permission = "dimensions.manage"
+
+	SeePeriods    Permission = "periods.view"
+	ManagePeriods Permission = "periods.manage"
+	ReopenPeriods Permission = "periods.reopen"
 )
 
 // permissions lists every permission, whether it can be limited to one company or to one
@@ -45,6 +49,9 @@ var permissions = map[Permission]struct {
 	SeeAccounts:      {perCompany: true, perValue: true},
 	ManageAccounts:   {perCompany: true, includes: SeeAccounts},
 	ManageDimensions: {includes: SeeAccounts},
+	SeePeriods:       {perCompany: true, perValue: true},
+	ManagePeriods:    {perCompany: true, includes: SeePeriods},
+	ReopenPeriods:    {perCompany: true, includes: SeePeriods},
 }
 
 // Place is where a permission counts: in one company or in all, and for one dimension value with

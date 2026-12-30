@@ -1,0 +1,5 @@
+{"feature": "fiscal-years-and-periods", "title": "Fiscal years and periods", "scripts": [
+  {"id": "1", "title": "Set up a fiscal year", "who": "Finance administrator", "where": "Periods", "prepare": "Sign in as an administrator. Add a company on the Companies page",
+   "steps": ["Open Periods and press Add fiscal year", "Choose July and this year, keep 12 periods, and press Save", "Press Open next to September, then press Open again to confirm"], "expected": "The year shows 12 months from July to June. July, August and September are open and the others are not open yet", "covers": ["acceptance 1", "acceptance 3"]},
+  {"id": "2", "title": "Close months in order and reopen one", "who": "Finance administrator", "where": "Periods, then Activity", "prepare": "Script 1 is done",
+   "steps": ["Look for a Close button next to August: there is none while July is not closed", "Close July, then August", "Press Reopen next to August, type a reason and press Reopen", "Open Activity"], "expected": "August is Adjusting and July is still closed. Activity shows the reopening with your reason", "covers": ["acceptance 4", "acceptance 6"]}]}

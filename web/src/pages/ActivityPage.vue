@@ -45,6 +45,12 @@ const actions: Record<string, string> = {
   'dimension_value.added': 'Dimension value added',
   'dimension_value.changed': 'Dimension value changed',
   'dimension_value.removed': 'Dimension value removed',
+  'fiscal_year.added': 'Fiscal year added',
+  'fiscal_year.removed': 'Fiscal year removed',
+  'period.opened': 'Period opened',
+  'period.adjusting': 'Period set to adjusting',
+  'period.closed': 'Period closed',
+  'period.reopened': 'Period reopened',
 }
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 </script>

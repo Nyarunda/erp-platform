@@ -6,6 +6,7 @@ import CompaniesPage from './pages/CompaniesPage.vue'
 import DimensionsPage from './pages/DimensionsPage.vue'
 import HomePage from './pages/HomePage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
+import PeriodsPage from './pages/PeriodsPage.vue'
 import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
@@ -29,6 +30,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', permission: 'accounts.view' } },
   { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', permission: 'accounts.view' } },
   { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', permission: 'accounts.view' } },
+  { path: '/periods', component: PeriodsPage, meta: { menu: 'Periods', permission: 'periods.view' } },
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', permission: 'roles.manage' } },
