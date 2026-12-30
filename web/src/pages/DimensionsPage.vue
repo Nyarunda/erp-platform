@@ -42,7 +42,7 @@ const start = () =>
     } finally {
       await load()
     }
-  })
+  }, 'Branch and activity added')
 
 function edit(dimension?: Dimension) {
   error.value = ''
@@ -69,7 +69,7 @@ const save = (dimension: Dimension) =>
     await (dimension.id ? call('PUT', `dimensions/${dimension.id}`, body) : call('POST', 'dimensions', body))
     form.value = undefined
     await load()
-  })
+  }, `${dimension.name} saved`)
 
 const saveValue = (value: Value) =>
   run(async () => {
@@ -77,13 +77,13 @@ const saveValue = (value: Value) =>
     await (value.id ? call('PUT', `dimension-values/${value.id}`, body) : call('POST', 'dimension-values', body))
     valueForm.value = undefined
     await load()
-  })
+  }, `${value.name} saved`)
 
-const remove = (address: string) =>
+const remove = (address: string, name: string) =>
   run(async () => {
     await call('DELETE', address)
     await load()
-  })
+  }, `${name} removed`)
 </script>
 
 <template>
@@ -131,7 +131,7 @@ const remove = (address: string) =>
       </div>
       <div v-if="mayChange" class="flex flex-wrap justify-end gap-2">
         <button type="button" class="button button-small" :aria-label="`Add value to ${d.name}`" @click="editValue(d)">Add value</button>
-        <RowActions :name="d.name" :busy="busy" @change="edit(d)" @remove="remove(`dimensions/${d.id}`)" />
+        <RowActions :name="d.name" :busy="busy" @change="edit(d)" @remove="remove(`dimensions/${d.id}`, d.name)" />
       </div>
     </div>
 
@@ -170,7 +170,7 @@ const remove = (address: string) =>
               </span>
             </td>
             <td><span v-if="!v.active" class="badge">Switched off</span></td>
-            <td v-if="mayChange"><RowActions :name="v.name" :busy="busy" @change="editValue(d, v)" @remove="remove(`dimension-values/${v.id}`)" /></td>
+            <td v-if="mayChange"><RowActions :name="v.name" :busy="busy" @change="editValue(d, v)" @remove="remove(`dimension-values/${v.id}`, v.name)" /></td>
           </tr>
         </tbody>
       </table>

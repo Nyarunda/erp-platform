@@ -174,6 +174,11 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"POST /api/companies/1/journals": false, "POST /api/companies/1/journals/1/reverse": false,
 	"GET /api/companies/1/journal-drafts": false, "POST /api/companies/1/journal-drafts": false,
 	"PUT /api/companies/1/journal-drafts/1": false, "DELETE /api/companies/1/journal-drafts/1": false,
+	"POST /api/companies/1/journal-drafts/1/post": false,
+	"GET /api/companies/1/journal-batches":        false, "POST /api/companies/1/journal-batches": false,
+	"PUT /api/companies/1/journal-batches/1": false, "DELETE /api/companies/1/journal-batches/1": false,
+	"GET /api/companies/1/journal-templates": false, "POST /api/companies/1/journal-templates": false,
+	"PUT /api/companies/1/journal-templates/1": false, "DELETE /api/companies/1/journal-templates/1": false,
 }
 
 // open is every address that works without a session.

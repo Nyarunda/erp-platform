@@ -4,6 +4,8 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ErrorNote from './components/ErrorNote.vue'
 import MainMenu from './components/MainMenu.vue'
+import ProgressWindow from './components/ProgressWindow.vue'
+import ToastList from './components/ToastList.vue'
 import { useSession } from './stores/session'
 import { nextTheme, theme } from './theme'
 import { useAction } from './useAction'
@@ -65,5 +67,7 @@ async function signOut() {
         <RouterView />
       </main>
     </div>
+    <ProgressWindow />
+    <ToastList />
   </div>
 </template>

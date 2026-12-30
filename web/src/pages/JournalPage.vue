@@ -51,7 +51,7 @@ async function reverse(j: Journal) {
   let next: JournalRef | undefined
   await run(async () => {
     next = await call<JournalRef>('POST', `companies/${companyId.value}/journals/${j.id}/reverse`, form.value)
-  })
+  }, `${j.number} reversed`)
   if (next) await router.push(address(next.id))
 }
 </script>

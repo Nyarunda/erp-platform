@@ -40,14 +40,14 @@ const save = ([first, second]: [Side, Side]) =>
     })
     form.value = undefined
     emit('changed')
-  })
+  }, 'Combination saved')
 
 const remove = (c: Combination) =>
   run(async () => {
     removing.value = undefined
     await call('DELETE', `dimension-combinations/${c.id}`)
     emit('changed')
-  })
+  }, 'Combination removed')
 </script>
 
 <template>

@@ -154,14 +154,15 @@ func (q *Queries) AddDimensionRule(ctx context.Context, arg AddDimensionRulePara
 }
 
 const addDraft = `-- name: AddDraft :one
-INSERT INTO journal_drafts (tenant_id, company_id, content, created_by, saved_by)
-VALUES (current_tenant_id(), $1, $2, $3, $3) RETURNING draft_id, version
+INSERT INTO journal_drafts (tenant_id, company_id, journal_batch_id, content, created_by, saved_by)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $4) RETURNING draft_id, version
 `
 
 type AddDraftParams struct {
-	CompanyID int32
-	Content   []byte
-	UserID    int32
+	CompanyID      int32
+	JournalBatchID *int32
+	Content        []byte
+	UserID         int32
 }
 
 type AddDraftRow struct {
@@ -170,10 +171,51 @@ type AddDraftRow struct {
 }
 
 func (q *Queries) AddDraft(ctx context.Context, arg AddDraftParams) (AddDraftRow, error) {
-	row := q.db.QueryRow(ctx, addDraft, arg.CompanyID, arg.Content, arg.UserID)
+	row := q.db.QueryRow(ctx, addDraft,
+		arg.CompanyID,
+		arg.JournalBatchID,
+		arg.Content,
+		arg.UserID,
+	)
 	var i AddDraftRow
 	err := row.Scan(&i.DraftID, &i.Version)
 	return i, err
+}
+
+const addJournalBatch = `-- name: AddJournalBatch :one
+INSERT INTO journal_batches (tenant_id, company_id, name, created_by)
+VALUES (current_tenant_id(), $1, $2, $3) RETURNING journal_batch_id
+`
+
+type AddJournalBatchParams struct {
+	CompanyID int32
+	Name      string
+	UserID    int32
+}
+
+func (q *Queries) AddJournalBatch(ctx context.Context, arg AddJournalBatchParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addJournalBatch, arg.CompanyID, arg.Name, arg.UserID)
+	var journal_batch_id int32
+	err := row.Scan(&journal_batch_id)
+	return journal_batch_id, err
+}
+
+const addJournalTemplate = `-- name: AddJournalTemplate :one
+INSERT INTO journal_templates (tenant_id, company_id, name, content)
+VALUES (current_tenant_id(), $1, $2, $3) RETURNING template_id
+`
+
+type AddJournalTemplateParams struct {
+	CompanyID int32
+	Name      string
+	Content   []byte
+}
+
+func (q *Queries) AddJournalTemplate(ctx context.Context, arg AddJournalTemplateParams) (int32, error) {
+	row := q.db.QueryRow(ctx, addJournalTemplate, arg.CompanyID, arg.Name, arg.Content)
+	var template_id int32
+	err := row.Scan(&template_id)
+	return template_id, err
 }
 
 const addValue = `-- name: AddValue :exec
@@ -215,6 +257,22 @@ type AddYearParams struct {
 func (q *Queries) AddYear(ctx context.Context, arg AddYearParams) error {
 	_, err := q.db.Exec(ctx, addYear, arg.CompanyID, arg.Starts, arg.Months)
 	return err
+}
+
+const countDraftsInBatch = `-- name: CountDraftsInBatch :one
+SELECT count(*) FROM journal_drafts WHERE company_id = $1 AND journal_batch_id = $2
+`
+
+type CountDraftsInBatchParams struct {
+	CompanyID      int32
+	JournalBatchID *int32
+}
+
+func (q *Queries) CountDraftsInBatch(ctx context.Context, arg CountDraftsInBatchParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countDraftsInBatch, arg.CompanyID, arg.JournalBatchID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const deleteAccount = `-- name: DeleteAccount :one
@@ -366,6 +424,22 @@ func (q *Queries) DeleteDraft(ctx context.Context, arg DeleteDraftParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteJournalBatch = `-- name: DeleteJournalBatch :one
+DELETE FROM journal_batches WHERE company_id = $1 AND journal_batch_id = $2 RETURNING name
+`
+
+type DeleteJournalBatchParams struct {
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+func (q *Queries) DeleteJournalBatch(ctx context.Context, arg DeleteJournalBatchParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteJournalBatch, arg.CompanyID, arg.JournalBatchID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const deleteJournalLimit = `-- name: DeleteJournalLimit :exec
 DELETE FROM journal_limits WHERE company_id = $1
 `
@@ -373,6 +447,22 @@ DELETE FROM journal_limits WHERE company_id = $1
 func (q *Queries) DeleteJournalLimit(ctx context.Context, companyID int32) error {
 	_, err := q.db.Exec(ctx, deleteJournalLimit, companyID)
 	return err
+}
+
+const deleteJournalTemplate = `-- name: DeleteJournalTemplate :one
+DELETE FROM journal_templates WHERE company_id = $1 AND template_id = $2 RETURNING name
+`
+
+type DeleteJournalTemplateParams struct {
+	CompanyID  int32
+	TemplateID int32
+}
+
+func (q *Queries) DeleteJournalTemplate(ctx context.Context, arg DeleteJournalTemplateParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteJournalTemplate, arg.CompanyID, arg.TemplateID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const deleteValue = `-- name: DeleteValue :one
@@ -388,6 +478,29 @@ func (q *Queries) DeleteValue(ctx context.Context, valueID int32) (DeleteValueRo
 	row := q.db.QueryRow(ctx, deleteValue, valueID)
 	var i DeleteValueRow
 	err := row.Scan(&i.Code, &i.Name)
+	return i, err
+}
+
+const findOwnPosting = `-- name: FindOwnPosting :one
+SELECT batch_id, source_id FROM gl_batches WHERE company_id = $1 AND idempotency_key = $2 AND posted_by = $3::int
+`
+
+type FindOwnPostingParams struct {
+	CompanyID int32
+	Key       string
+	UserID    int32
+}
+
+type FindOwnPostingRow struct {
+	BatchID  int64
+	SourceID string
+}
+
+// What an earlier request of this user with this key has posted.
+func (q *Queries) FindOwnPosting(ctx context.Context, arg FindOwnPostingParams) (FindOwnPostingRow, error) {
+	row := q.db.QueryRow(ctx, findOwnPosting, arg.CompanyID, arg.Key, arg.UserID)
+	var i FindOwnPostingRow
+	err := row.Scan(&i.BatchID, &i.SourceID)
 	return i, err
 }
 
@@ -460,6 +573,17 @@ func (q *Queries) GetJournalNumber(ctx context.Context, arg GetJournalNumberPara
 	var source_id string
 	err := row.Scan(&source_id)
 	return source_id, err
+}
+
+const hasPostings = `-- name: HasPostings :one
+SELECT EXISTS (SELECT FROM gl_batches WHERE company_id = $1)::boolean
+`
+
+func (q *Queries) HasPostings(ctx context.Context, companyID int32) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPostings, companyID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const isPostedNow = `-- name: IsPostedNow :one
@@ -725,27 +849,36 @@ func (q *Queries) ListDimensions(ctx context.Context) ([]ListDimensionsRow, erro
 }
 
 const listDrafts = `-- name: ListDrafts :many
-SELECT d.draft_id, d.version, d.content, d.saved_at, u.name AS saved_by
+SELECT d.draft_id, d.version, d.journal_batch_id, d.content, d.saved_at, u.name AS saved_by
 FROM journal_drafts d JOIN users u ON u.tenant_id = d.tenant_id AND u.user_id = d.saved_by
-WHERE d.company_id = $1 AND ($2::boolean OR d.created_by = $3) ORDER BY d.draft_id DESC
+WHERE d.company_id = $1 AND ($2::boolean OR d.created_by = $3)
+  AND ($4::int IS NULL OR d.draft_id = $4)
+ORDER BY d.draft_id DESC
 `
 
 type ListDraftsParams struct {
 	CompanyID  int32
 	Everything bool
 	UserID     int32
+	Only       *int32
 }
 
 type ListDraftsRow struct {
-	DraftID int32
-	Version int32
-	Content []byte
-	SavedAt pgtype.Timestamptz
-	SavedBy string
+	DraftID        int32
+	Version        int32
+	JournalBatchID *int32
+	Content        []byte
+	SavedAt        pgtype.Timestamptz
+	SavedBy        string
 }
 
 func (q *Queries) ListDrafts(ctx context.Context, arg ListDraftsParams) ([]ListDraftsRow, error) {
-	rows, err := q.db.Query(ctx, listDrafts, arg.CompanyID, arg.Everything, arg.UserID)
+	rows, err := q.db.Query(ctx, listDrafts,
+		arg.CompanyID,
+		arg.Everything,
+		arg.UserID,
+		arg.Only,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -756,6 +889,7 @@ func (q *Queries) ListDrafts(ctx context.Context, arg ListDraftsParams) ([]ListD
 		if err := rows.Scan(
 			&i.DraftID,
 			&i.Version,
+			&i.JournalBatchID,
 			&i.Content,
 			&i.SavedAt,
 			&i.SavedBy,
@@ -821,6 +955,65 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.IsAutomatic,
 			&i.ValueIds,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournalBatches = `-- name: ListJournalBatches :many
+SELECT journal_batch_id, name FROM journal_batches WHERE company_id = $1 ORDER BY lower(name)
+`
+
+type ListJournalBatchesRow struct {
+	JournalBatchID int32
+	Name           string
+}
+
+func (q *Queries) ListJournalBatches(ctx context.Context, companyID int32) ([]ListJournalBatchesRow, error) {
+	rows, err := q.db.Query(ctx, listJournalBatches, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalBatchesRow
+	for rows.Next() {
+		var i ListJournalBatchesRow
+		if err := rows.Scan(&i.JournalBatchID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJournalTemplates = `-- name: ListJournalTemplates :many
+SELECT template_id, name, content FROM journal_templates WHERE company_id = $1 ORDER BY lower(name)
+`
+
+type ListJournalTemplatesRow struct {
+	TemplateID int32
+	Name       string
+	Content    []byte
+}
+
+func (q *Queries) ListJournalTemplates(ctx context.Context, companyID int32) ([]ListJournalTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listJournalTemplates, companyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalTemplatesRow
+	for rows.Next() {
+		var i ListJournalTemplatesRow
+		if err := rows.Scan(&i.TemplateID, &i.Name, &i.Content); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1106,6 +1299,23 @@ func (q *Queries) ListYears(ctx context.Context, companyID int32) ([]ListYearsRo
 	return items, nil
 }
 
+const lockJournalBatch = `-- name: LockJournalBatch :one
+SELECT journal_batch_id FROM journal_batches WHERE company_id = $1 AND journal_batch_id = $2 FOR UPDATE
+`
+
+type LockJournalBatchParams struct {
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+// Keeps the batch as it is until this change is saved, so that the count of its drafts is right.
+func (q *Queries) LockJournalBatch(ctx context.Context, arg LockJournalBatchParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lockJournalBatch, arg.CompanyID, arg.JournalBatchID)
+	var journal_batch_id int32
+	err := row.Scan(&journal_batch_id)
+	return journal_batch_id, err
+}
+
 const postJournal = `-- name: PostJournal :one
 SELECT post_batch($1, $2, $3, to_date($4::text, 'YYYY-MM-DD'), $5, 'journal', NULL, $6, $7, $8)::bigint
 `
@@ -1359,27 +1569,71 @@ func (q *Queries) UpdateDimensionRule(ctx context.Context, arg UpdateDimensionRu
 }
 
 const updateDraft = `-- name: UpdateDraft :execrows
-UPDATE journal_drafts SET content = $1, saved_by = $2, saved_at = now(), version = version + 1
-WHERE company_id = $3 AND draft_id = $4 AND version = $5 AND ($6::boolean OR created_by = $2)
+UPDATE journal_drafts SET journal_batch_id = $1, content = $2, saved_by = $3, saved_at = now(), version = version + 1
+WHERE company_id = $4 AND draft_id = $5 AND version = $6 AND ($7::boolean OR created_by = $3)
 `
 
 type UpdateDraftParams struct {
-	Content    []byte
-	UserID     int32
-	CompanyID  int32
-	DraftID    int32
-	Version    int32
-	Everything bool
+	JournalBatchID *int32
+	Content        []byte
+	UserID         int32
+	CompanyID      int32
+	DraftID        int32
+	Version        int32
+	Everything     bool
 }
 
 func (q *Queries) UpdateDraft(ctx context.Context, arg UpdateDraftParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateDraft,
+		arg.JournalBatchID,
 		arg.Content,
 		arg.UserID,
 		arg.CompanyID,
 		arg.DraftID,
 		arg.Version,
 		arg.Everything,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateJournalBatch = `-- name: UpdateJournalBatch :execrows
+UPDATE journal_batches SET name = $1 WHERE company_id = $2 AND journal_batch_id = $3
+`
+
+type UpdateJournalBatchParams struct {
+	Name           string
+	CompanyID      int32
+	JournalBatchID int32
+}
+
+func (q *Queries) UpdateJournalBatch(ctx context.Context, arg UpdateJournalBatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateJournalBatch, arg.Name, arg.CompanyID, arg.JournalBatchID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateJournalTemplate = `-- name: UpdateJournalTemplate :execrows
+UPDATE journal_templates SET name = $1, content = $2 WHERE company_id = $3 AND template_id = $4
+`
+
+type UpdateJournalTemplateParams struct {
+	Name       string
+	Content    []byte
+	CompanyID  int32
+	TemplateID int32
+}
+
+func (q *Queries) UpdateJournalTemplate(ctx context.Context, arg UpdateJournalTemplateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateJournalTemplate,
+		arg.Name,
+		arg.Content,
+		arg.CompanyID,
+		arg.TemplateID,
 	)
 	if err != nil {
 		return 0, err

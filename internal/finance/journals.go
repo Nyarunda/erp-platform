@@ -186,6 +186,46 @@ func entries(s *access.Session, companyID int32, batchID int64, p access.Permiss
 
 // PostJournal posts a journal and removes the draft it was made from.
 func PostJournal(s *access.Session, companyID int32, in NewJournal) (JournalRef, error) {
+	key, err := journalKey(in.Key)
+	if err != nil {
+		return JournalRef{}, err
+	}
+	return postJournal(s, companyID, key, in)
+}
+
+// PostDraft posts a draft as it is. A second request gives the journal that the first one made.
+// With check, it tries the same and then undoes everything, so that not even a number is used.
+func PostDraft(s *access.Session, companyID int32, draft DraftVersion, check bool) (JournalRef, error) {
+	key := fmt.Sprint("draft:", draft.ID)
+	list, err := listDrafts(s, companyID, &draft.ID)
+	if err != nil {
+		return JournalRef{}, err
+	}
+	if len(list) == 0 {
+		done, err := queries(s).FindOwnPosting(s.Context(), financedb.FindOwnPostingParams{CompanyID: companyID, Key: key, UserID: s.User()})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return JournalRef{}, errDraftChanged
+		}
+		return *journalRef(&done.BatchID, &done.SourceID), err
+	}
+	if list[0].Version != draft.Version {
+		return JournalRef{}, errDraftChanged
+	}
+	in := NewJournal{JournalText: list[0].JournalText, Draft: &draft}
+	if !check {
+		return postJournal(s, companyID, key, in)
+	}
+	trial, err := s.Tx().Begin(s.Context()) // a savepoint
+	if err != nil {
+		return JournalRef{}, err
+	}
+	if _, err := postJournal(s, companyID, key, in); err != nil {
+		return JournalRef{}, err // the whole request is undone
+	}
+	return JournalRef{}, trial.Rollback(s.Context())
+}
+
+func postJournal(s *access.Session, companyID int32, key string, in NewJournal) (JournalRef, error) {
 	if err := cleanJournal(&in.JournalText); err != nil {
 		return JournalRef{}, err
 	}
@@ -196,7 +236,7 @@ func PostJournal(s *access.Session, companyID int32, in NewJournal) (JournalRef,
 	if err != nil {
 		return JournalRef{}, err
 	}
-	return post(s, companyID, in.Key, in.Date, func(q *financedb.Queries, key, class string) (int64, error) {
+	return post(s, companyID, in.Date, func(q *financedb.Queries, class string) (int64, error) {
 		id, err := q.PostJournal(s.Context(), financedb.PostJournalParams{CompanyID: companyID, UserID: s.User(), Key: key,
 			Day: in.Date, Class: class, Reference: in.Reference, Description: in.Description, Lines: lines})
 		if err != nil || in.Draft == nil {
@@ -214,6 +254,10 @@ func PostJournal(s *access.Session, companyID int32, in NewJournal) (JournalRef,
 
 // ReverseJournal posts the opposite of a journal.
 func ReverseJournal(s *access.Session, companyID int32, id int64, in Reversal) (JournalRef, error) {
+	key, err := journalKey(in.Key)
+	if err != nil {
+		return JournalRef{}, err
+	}
 	reason, err := cleanText(in.Reason, 500)
 	if err != nil {
 		return JournalRef{}, err
@@ -225,7 +269,7 @@ func ReverseJournal(s *access.Session, companyID int32, id int64, in Reversal) (
 	if err != nil {
 		return JournalRef{}, err
 	}
-	return post(s, companyID, in.Key, in.Date, func(q *financedb.Queries, key, class string) (int64, error) {
+	return post(s, companyID, in.Date, func(q *financedb.Queries, class string) (int64, error) {
 		return q.ReverseJournal(s.Context(), financedb.ReverseJournalParams{CompanyID: companyID, UserID: s.User(), Key: key,
 			BatchID: id, Day: in.Date, Class: class, Description: reason})
 	}, func(ref JournalRef, company string) error {
@@ -234,12 +278,9 @@ func ReverseJournal(s *access.Session, companyID int32, id int64, in Reversal) (
 }
 
 // post does what every posting by a user needs around the posting service.
-func post(s *access.Session, companyID int32, key, date string,
-	work func(q *financedb.Queries, key, class string) (int64, error), record func(ref JournalRef, company string) error,
+func post(s *access.Session, companyID int32, date string,
+	work func(q *financedb.Queries, class string) (int64, error), record func(ref JournalRef, company string) error,
 ) (JournalRef, error) {
-	if !keyFormat.MatchString(key) {
-		return JournalRef{}, access.Refuse(access.Invalid, "The request is not complete. Reload the page and try again.")
-	}
 	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1900 || day.Year() > 2200 {
 		return JournalRef{}, access.Refuse(access.Invalid, "Choose a date.")
 	}
@@ -259,7 +300,7 @@ func post(s *access.Session, companyID int32, key, date string,
 			return JournalRef{}, access.Refuse(access.Forbidden, "The period of this date takes only adjustments, and you do not have permission to post them.")
 		}
 	}
-	id, err := work(q, "journal:"+key, class)
+	id, err := work(q, class)
 	if err != nil {
 		return JournalRef{}, explainPosting(err)
 	}
@@ -295,6 +336,14 @@ var (
 	keyFormat    = regexp.MustCompile(`^[A-Za-z0-9-]{16,64}$`)
 	amountFormat = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,30})?$`)
 )
+
+// journalKey keeps the keys that pages make apart from those of drafts.
+func journalKey(key string) (string, error) {
+	if !keyFormat.MatchString(key) {
+		return "", access.Refuse(access.Invalid, "The request is not complete. Reload the page and try again.")
+	}
+	return "journal:" + key, nil
+}
 
 // postingLines writes the lines in the form that the posting service reads.
 func postingLines(s *access.Session, companyID int32, lines []JournalLine) ([]byte, error) {
@@ -375,17 +424,23 @@ func cleanText(text string, most int) (string, error) {
 	return text, nil
 }
 
-// Draft is an unfinished journal.
+// NewDraft is an unfinished journal and the batch it belongs to, if any.
+type NewDraft struct {
+	JournalText
+	BatchID *int32 `json:"batchId"`
+}
+
+// Draft is an unfinished journal that is saved.
 type Draft struct {
 	DraftVersion
-	JournalText
+	NewDraft
 	SavedAt time.Time `json:"savedAt"`
 	SavedBy string    `json:"savedBy"`
 }
 
 // ChangedDraft is a draft with the version that the user started from.
 type ChangedDraft struct {
-	JournalText
+	NewDraft
 	Version int32 `json:"version"`
 }
 
@@ -396,14 +451,18 @@ func seesAllDrafts(s *access.Session, companyID int32) bool {
 
 // Drafts lists the user's drafts, and those of colleagues for someone who may post everywhere.
 func Drafts(s *access.Session, companyID int32) ([]Draft, error) {
-	rows, err := queries(s).ListDrafts(s.Context(), financedb.ListDraftsParams{CompanyID: companyID,
+	return listDrafts(s, companyID, nil)
+}
+
+func listDrafts(s *access.Session, companyID int32, only *int32) ([]Draft, error) {
+	rows, err := queries(s).ListDrafts(s.Context(), financedb.ListDraftsParams{CompanyID: companyID, Only: only,
 		Everything: seesAllDrafts(s, companyID), UserID: s.User()})
 	if err != nil {
 		return nil, err
 	}
 	list := []Draft{}
 	for _, d := range rows {
-		draft := Draft{DraftVersion: DraftVersion{d.DraftID, d.Version}, SavedAt: d.SavedAt.Time, SavedBy: d.SavedBy}
+		draft := Draft{DraftVersion: DraftVersion{d.DraftID, d.Version}, NewDraft: NewDraft{BatchID: d.JournalBatchID}, SavedAt: d.SavedAt.Time, SavedBy: d.SavedBy}
 		if err := json.Unmarshal(d.Content, &draft.JournalText); err != nil {
 			return nil, fmt.Errorf("read draft %d: %w", d.DraftID, err)
 		}
@@ -413,12 +472,15 @@ func Drafts(s *access.Session, companyID int32) ([]Draft, error) {
 }
 
 // AddDraft saves a new draft.
-func AddDraft(s *access.Session, companyID int32, in JournalText) (DraftVersion, error) {
-	content, err := draftContent(in)
+func AddDraft(s *access.Session, companyID int32, in NewDraft) (DraftVersion, error) {
+	content, err := draftContent(in.JournalText)
 	if err != nil {
 		return DraftVersion{}, err
 	}
-	row, err := queries(s).AddDraft(s.Context(), financedb.AddDraftParams{CompanyID: companyID, Content: content, UserID: s.User()})
+	if err := joinBatch(s, companyID, in.BatchID); err != nil {
+		return DraftVersion{}, err
+	}
+	row, err := queries(s).AddDraft(s.Context(), financedb.AddDraftParams{CompanyID: companyID, JournalBatchID: in.BatchID, Content: content, UserID: s.User()})
 	return DraftVersion{row.DraftID, row.Version}, err
 }
 
@@ -428,7 +490,16 @@ func ChangeDraft(s *access.Session, companyID, id int32, in ChangedDraft) error 
 	if err != nil {
 		return err
 	}
-	changed, err := queries(s).UpdateDraft(s.Context(), financedb.UpdateDraftParams{CompanyID: companyID, DraftID: id,
+	old, err := listDrafts(s, companyID, &id)
+	if err != nil {
+		return err
+	}
+	if len(old) == 1 && in.BatchID != nil && (old[0].BatchID == nil || *old[0].BatchID != *in.BatchID) {
+		if err := joinBatch(s, companyID, in.BatchID); err != nil {
+			return err
+		}
+	}
+	changed, err := queries(s).UpdateDraft(s.Context(), financedb.UpdateDraftParams{CompanyID: companyID, DraftID: id, JournalBatchID: in.BatchID,
 		Version: in.Version, Content: content, UserID: s.User(), Everything: seesAllDrafts(s, companyID)})
 	if err == nil && changed == 0 {
 		return errDraftChanged

@@ -4,7 +4,7 @@
 
 | Part | Change |
 | --- | --- |
-| `db/migrations/00009_dimension_combinations.sql` | Column `dimensions.column_no`, table `dimension_combinations`, and the check in `get_dimension_set` |
+| `db/migrations/00008_dimension_combinations.sql` | Column `dimensions.column_no`, table `dimension_combinations`, and the check in `get_dimension_set` |
 | `internal/finance` | `combinations.go`, the column number in `dimensions.go`, and the words for the refusal in `posting.go` |
 | `internal/server` | Three addresses under `/api/dimension-combinations` |
 | `web` | **Dimensions** page, and the columns and checks of **New journal** |
