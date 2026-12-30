@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { call, type Assignment, type Company, type Role, type User } from '../api'
+import { call, type Assignment, type Company, type Dimension, type Role, type User } from '../api'
 import ErrorNote from '../components/ErrorNote.vue'
 import SetUpLink from '../components/SetUpLink.vue'
 import { useSession } from '../stores/session'
+import { indent, inOrder } from '../tree'
 import { useAction } from '../useAction'
 
 const session = useSession()
@@ -11,15 +12,17 @@ const { busy, error, run } = useAction()
 const users = ref<User[]>()
 const roles = ref<Role[]>([])
 const companies = ref<Company[]>([])
+const dimensions = ref<Dimension[]>([])
 const form = ref<User>()
 const resetting = ref<User>()
 const link = ref<{ token: string; name: string }>()
 
 const load = async () => {
-  ;[users.value, roles.value, companies.value] = await Promise.all([
+  ;[users.value, roles.value, companies.value, dimensions.value] = await Promise.all([
     call<User[]>('GET', 'users'),
     call<Role[]>('GET', 'roles'),
     call<Company[]>('GET', 'companies'),
+    call<Dimension[]>('GET', 'dimensions'),
   ])
 }
 onMounted(() => run(load))
@@ -59,7 +62,9 @@ const state = (user: User) => (!user.active ? 'Switched off' : user.setUp ? 'Act
 function roleText(given: Assignment) {
   const role = roles.value.find((r) => r.id === given.roleId)?.name
   const company = companies.value.find((c) => c.id === given.companyId)?.name
-  return `${role}, ${given.companyId === null ? 'all companies' : company}`
+  const limits = dimensions.value.flatMap((d) => d.values.map((v) => ({ id: v.id, text: `, ${d.name} ${v.name} only` })))
+  const limit = limits.find((l) => l.id === given.valueId)?.text ?? ''
+  return `${role}, ${given.companyId === null ? 'all companies' : company}${limit}`
 }
 </script>
 
@@ -88,13 +93,22 @@ function roleText(given: Assignment) {
           <option :value="null">All companies</option>
           <option v-for="c in companies" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
+        <select v-model="given.valueId" class="input mt-0 w-auto min-w-40 flex-1" aria-label="Limited to">
+          <option :value="null">No limit</option>
+          <optgroup v-for="d in dimensions.filter((d) => d.values.length)" :key="d.id" :label="d.name">
+            <option v-for="v in inOrder(d.values)" :key="v.row.id" :value="v.row.id">{{ indent(v.depth) }}{{ v.row.name }}</option>
+          </optgroup>
+        </select>
         <button type="button" class="button-plain" @click="form.roles.splice(i, 1)">Remove</button>
       </div>
+      <p v-if="form.roles.length && dimensions.some((d) => d.values.length)" class="hint">
+        A role limited to a branch or other value also covers everything inside it.
+      </p>
       <button
         type="button"
         class="button-plain button-small"
         :disabled="!roles.length"
-        @click="form.roles.push({ roleId: roles[roles.length - 1]!.id, companyId: null })"
+        @click="form.roles.push({ roleId: roles[roles.length - 1]!.id, companyId: null, valueId: null })"
       >
         Add role
       </button>

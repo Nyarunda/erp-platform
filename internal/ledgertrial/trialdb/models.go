@@ -9,6 +9,36 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type Account struct {
+	TenantID      int32       `json:"tenant_id"`
+	CompanyID     int32       `json:"company_id"`
+	AccountID     int32       `json:"account_id"`
+	Code          string      `json:"code"`
+	Name          string      `json:"name"`
+	ParentID      pgtype.Int4 `json:"parent_id"`
+	IsGroup       bool        `json:"is_group"`
+	CategoryID    int32       `json:"category_id"`
+	Kind          string      `json:"kind"`
+	AccountType   string      `json:"account_type"`
+	Currency      pgtype.Text `json:"currency"`
+	IsActive      bool        `json:"is_active"`
+	IsControl     bool        `json:"is_control"`
+	ParentIsGroup bool        `json:"parent_is_group"`
+}
+
+type AccountCategory struct {
+	TenantID      int32       `json:"tenant_id"`
+	CategoryID    int32       `json:"category_id"`
+	Code          string      `json:"code"`
+	Name          string      `json:"name"`
+	ParentID      pgtype.Int4 `json:"parent_id"`
+	Kind          string      `json:"kind"`
+	Statement     string      `json:"statement"`
+	NormalSign    int16       `json:"normal_sign"`
+	CashFlowClass pgtype.Text `json:"cash_flow_class"`
+	Ifrs18Class   pgtype.Text `json:"ifrs18_class"`
+}
+
 type Activity struct {
 	TenantID   int32              `json:"tenant_id"`
 	ActivityID int64              `json:"activity_id"`
@@ -26,6 +56,45 @@ type Company struct {
 	Currency  string `json:"currency"`
 }
 
+type Dimension struct {
+	TenantID    int32  `json:"tenant_id"`
+	DimensionID int32  `json:"dimension_id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+}
+
+type DimensionCompany struct {
+	TenantID    int32 `json:"tenant_id"`
+	DimensionID int32 `json:"dimension_id"`
+	CompanyID   int32 `json:"company_id"`
+}
+
+type DimensionSet struct {
+	TenantID       int32   `json:"tenant_id"`
+	DimensionSetID int64   `json:"dimension_set_id"`
+	ValueIds       []int32 `json:"value_ids"`
+}
+
+type DimensionSetEntry struct {
+	TenantID       int32 `json:"tenant_id"`
+	DimensionSetID int64 `json:"dimension_set_id"`
+	DimensionID    int32 `json:"dimension_id"`
+	ValueID        int32 `json:"value_id"`
+	IsGroup        bool  `json:"is_group"`
+}
+
+type DimensionValue struct {
+	TenantID      int32       `json:"tenant_id"`
+	ValueID       int32       `json:"value_id"`
+	DimensionID   int32       `json:"dimension_id"`
+	Code          string      `json:"code"`
+	Name          string      `json:"name"`
+	ParentID      pgtype.Int4 `json:"parent_id"`
+	IsGroup       bool        `json:"is_group"`
+	IsActive      bool        `json:"is_active"`
+	ParentIsGroup bool        `json:"parent_is_group"`
+}
+
 type Role struct {
 	TenantID        int32  `json:"tenant_id"`
 	RoleID          int32  `json:"role_id"`
@@ -39,6 +108,7 @@ type RoleAssignment struct {
 	UserID       int32       `json:"user_id"`
 	RoleID       int32       `json:"role_id"`
 	CompanyID    pgtype.Int4 `json:"company_id"`
+	ValueID      pgtype.Int4 `json:"value_id"`
 }
 
 type RolePermission struct {

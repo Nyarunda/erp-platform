@@ -8,6 +8,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Account struct {
+	TenantID      int32
+	CompanyID     int32
+	AccountID     int32
+	Code          string
+	Name          string
+	ParentID      *int32
+	IsGroup       bool
+	CategoryID    int32
+	Kind          string
+	AccountType   string
+	Currency      *string
+	IsActive      bool
+	IsControl     bool
+	ParentIsGroup bool
+}
+
+type AccountCategory struct {
+	TenantID      int32
+	CategoryID    int32
+	Code          string
+	Name          string
+	ParentID      *int32
+	Kind          string
+	Statement     string
+	NormalSign    int16
+	CashFlowClass *string
+	Ifrs18Class   *string
+}
+
 type Activity struct {
 	TenantID   int32
 	ActivityID int64
@@ -25,6 +55,45 @@ type Company struct {
 	Currency  string
 }
 
+type Dimension struct {
+	TenantID    int32
+	DimensionID int32
+	Code        string
+	Name        string
+}
+
+type DimensionCompany struct {
+	TenantID    int32
+	DimensionID int32
+	CompanyID   int32
+}
+
+type DimensionSet struct {
+	TenantID       int32
+	DimensionSetID int64
+	ValueIds       []int32
+}
+
+type DimensionSetEntry struct {
+	TenantID       int32
+	DimensionSetID int64
+	DimensionID    int32
+	ValueID        int32
+	IsGroup        bool
+}
+
+type DimensionValue struct {
+	TenantID      int32
+	ValueID       int32
+	DimensionID   int32
+	Code          string
+	Name          string
+	ParentID      *int32
+	IsGroup       bool
+	IsActive      bool
+	ParentIsGroup bool
+}
+
 type Role struct {
 	TenantID        int32
 	RoleID          int32
@@ -38,6 +107,7 @@ type RoleAssignment struct {
 	UserID       int32
 	RoleID       int32
 	CompanyID    *int32
+	ValueID      *int32
 }
 
 type RolePermission struct {

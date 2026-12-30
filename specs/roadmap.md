@@ -14,14 +14,14 @@ Work from top to bottom. Each item becomes a feature in `specs/features/<slug>/`
 | Tenant isolation: shared tables with row security, decided by the owner on 30 December 2026 | Nothing |
 | Item 1, [project foundation](features/project-foundation/requirements.md) | The two [user scripts](features/project-foundation/user-tests.json) |
 | Item 2, [tenants, companies, sign-in and access](features/tenants-and-access/requirements.md) | The four [user scripts](features/tenants-and-access/user-tests.json), and the [open questions](features/tenants-and-access/requirements.md#open-questions) |
+| Item 3, [accounts, categories and dimensions](features/accounts-and-dimensions/requirements.md) | The three [user scripts](features/accounts-and-dimensions/user-tests.json), and the [open questions](features/accounts-and-dimensions/requirements.md#open-questions) |
 
 ## Next, in order
 
 | No. | Feature | Why now | Done when |
 | --- | --- | --- | --- |
-| 3 | Accounts, categories and dimensions | Posting needs them | A finance administrator sets up accounts and a branch tree on screen, and a role can be limited to a branch |
 | 4 | Fiscal years and periods | Posting checks the period | Years open from any month, and periods close in order |
-| 5 | Posting service and journals | The heart of the system | A journal posts, reverses, repeats and refuses every invalid case in the design |
+| 5 | Posting service and journals | The heart of the system | A journal posts, reverses, repeats and refuses every invalid case in the design. Includes the setup of dimension rules and the balancing dimension |
 | 6 | Trial balance and ledger detail | First proof of the ledger on screen | Any balance opens its ledger lines |
 | 7 | Report engine and common statements | The main improvement over other products; written new in Go | Balance sheet, income statement, cash flow and changes in equity run from setup |
 | 8 | Posting policies and tax codes | Every module needs automatic accounts, and invoices need tax | A finance administrator changes an account rule or a tax rate without code |

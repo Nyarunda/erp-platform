@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import AccountsPage from './pages/AccountsPage.vue'
 import ActivityPage from './pages/ActivityPage.vue'
+import CategoriesPage from './pages/CategoriesPage.vue'
 import CompaniesPage from './pages/CompaniesPage.vue'
+import DimensionsPage from './pages/DimensionsPage.vue'
 import HomePage from './pages/HomePage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
 import RolesPage from './pages/RolesPage.vue'
@@ -14,7 +17,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Works without signing in. */
     open?: boolean
-    /** Leave the page out without this permission. */
+    /** Leave the page out without this permission in at least one company. */
     permission?: string
     /** The name in the menu. */
     menu?: string
@@ -23,6 +26,9 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: HomePage, meta: { menu: 'Home' } },
+  { path: '/accounts', component: AccountsPage, meta: { menu: 'Accounts', permission: 'accounts.view' } },
+  { path: '/categories', component: CategoriesPage, meta: { menu: 'Categories', permission: 'accounts.view' } },
+  { path: '/dimensions', component: DimensionsPage, meta: { menu: 'Dimensions', permission: 'accounts.view' } },
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', permission: 'roles.manage' } },
@@ -46,6 +52,6 @@ router.beforeEach(async (to) => {
     }
   }
   if (!session.me) return { path: '/sign-in', query: to.path === '/' ? {} : { next: to.fullPath } }
-  if (to.meta.permission && !session.can(to.meta.permission)) return '/'
+  if (to.meta.permission && !session.canIn(to.meta.permission)) return '/'
   return true
 })

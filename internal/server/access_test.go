@@ -29,6 +29,7 @@ type browser struct {
 	server  http.Handler
 	cookie  *http.Cookie
 	headers map[string]string
+	urls    testdb.URLs
 }
 
 func (b *browser) send(method, address string, in, out any) int {
@@ -66,16 +67,23 @@ func start(t *testing.T) (*browser, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := database.OpenAsOwner(context.Background(), urls.Owner)
+	b := &browser{t: t, server: New(fakeDatabase{working}, users, fstest.MapFS{}), urls: urls}
+	return b, b.organisation("alpha")
+}
+
+// organisation creates one and returns the set-up link of its administrator.
+func (b *browser) organisation(code string) string {
+	b.t.Helper()
+	owner, err := database.OpenAsOwner(context.Background(), b.urls.Owner)
 	if err != nil {
-		t.Fatal(err)
+		b.t.Fatal(err)
 	}
 	defer owner.Close()
-	link, err := access.CreateTenant(context.Background(), owner, "alpha", "Alpha", "Admin", "admin@alpha.example")
+	link, err := access.CreateTenant(context.Background(), owner, code, "Organisation "+code, "Admin", "admin@"+code+".example")
 	if err != nil {
-		t.Fatal(err)
+		b.t.Fatal(err)
 	}
-	return &browser{t: t, server: New(fakeDatabase{working}, users, fstest.MapFS{})}, link
+	return link
 }
 
 // code plays the part of an authenticator app.
@@ -148,19 +156,29 @@ var protected = map[string]bool{ // true: any signed-in user may use it
 	"GET /api/roles": false, "POST /api/roles": false, "PUT /api/roles/1": false, "DELETE /api/roles/1": false,
 	"GET /api/users": false, "POST /api/users": false, "PUT /api/users/1": false, "POST /api/users/1/reset": false,
 	"GET /api/activity": false,
+
+	"GET /api/categories": false, "POST /api/categories": false, "PUT /api/categories/1": false, "DELETE /api/categories/1": false,
+	"GET /api/companies/1/accounts": false, "POST /api/companies/1/accounts": false,
+	"PUT /api/companies/1/accounts/1": false, "DELETE /api/companies/1/accounts/1": false,
+	"GET /api/dimensions": false, "POST /api/dimensions": false, "PUT /api/dimensions/1": false, "DELETE /api/dimensions/1": false,
+	"POST /api/dimension-values": false, "PUT /api/dimension-values/1": false, "DELETE /api/dimension-values/1": false,
 }
 
 // open is every address that works without a session.
 var open = []string{"POST /api/sign-in", "POST /api/sign-out", "POST /api/set-up", "POST /api/set-up/finish"}
 
 func TestEveryAddressIsListed(t *testing.T) {
-	source, err := os.ReadFile("access.go")
-	if err != nil {
-		t.Fatal(err)
+	var source []byte
+	for _, name := range []string{"access.go", "finance.go"} {
+		text, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source = append(source, text...)
 	}
 	found := regexp.MustCompile(`mux\.HandleFunc\("([^"]+)"`).FindAllSubmatch(source, -1)
 	for _, match := range found {
-		address := strings.ReplaceAll(string(match[1]), "{id}", "1")
+		address := strings.NewReplacer("{id}", "1", "{company}", "1").Replace(string(match[1]))
 		if _, ok := protected[address]; !ok && !slices.Contains(open, address) {
 			t.Errorf("%s is not in the list, so nothing tests who may use it", address)
 		}

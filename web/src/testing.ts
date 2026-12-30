@@ -1,0 +1,70 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, vi } from 'vitest'
+import type { Me, Value } from './api'
+import App from './App.vue'
+import { router } from './router'
+
+/** Shared by the page tests: a server that gives set answers, and the whole app in front of it. */
+
+type Answer = { status?: number; body?: unknown }
+export const answers: Record<string, Answer | ((body: unknown) => Answer)> = {}
+export const sent: { address: string; body: unknown }[] = []
+
+const everything = ['accounts.manage', 'accounts.view', 'activity.view', 'companies.manage', 'dimensions.manage', 'roles.manage', 'users.manage']
+export const me: Me = {
+  organisation: 'Demo',
+  userId: 1,
+  name: 'Asha',
+  email: 'asha@demo.example',
+  permissions: everything,
+  companies: [{ id: 5, code: 'ONE', name: 'First company', currency: 'KES', permissions: everything }],
+}
+
+const value = { dimensionId: 3, group: false, active: true }
+export const branches: Value[] = [
+  { ...value, id: 31, code: 'COAST', name: 'Coast', parentId: null, group: true },
+  { ...value, id: 32, code: 'MSA', name: 'Mombasa', parentId: 31 },
+  { ...value, id: 33, code: 'NBO', name: 'Nairobi', parentId: null },
+]
+
+beforeEach(() => {
+  localStorage.clear()
+  sent.length = 0
+  for (const address of Object.keys(answers)) delete answers[address]
+  answers['GET me'] = { body: me }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit) => {
+      const address = `${init.method} ${url.replace('/api/', '')}`
+      const body = init.body ? JSON.parse(init.body as string) : undefined
+      sent.push({ address, body })
+      const found = answers[address]
+      if (!found) throw new Error(`no answer for ${address}`)
+      const answer = typeof found === 'function' ? found(body) : found
+      return answer.body === undefined
+        ? new Response(null, { status: answer.status ?? 204 })
+        : Response.json(answer.body, { status: answer.status ?? 200 })
+    }),
+  )
+})
+
+export type Page = ReturnType<typeof mount>
+enableAutoUnmount(afterEach)
+
+export async function open(address: string): Promise<Page> {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  // The router is shared between tests, so go somewhere neutral first.
+  await router.replace('/status')
+  await router.replace(address)
+  const page = mount(App, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return page
+}
+
+/** Presses the button that a screen reader would call this. */
+export async function press(page: Page, text: string) {
+  await page.findAll('button').find((b) => (b.attributes('aria-label') ?? b.text()) === text)!.trigger('click')
+  await flushPromises()
+}

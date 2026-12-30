@@ -1,67 +1,20 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Me, User } from '../api'
-import App from '../App.vue'
-import { router } from '../router'
+import { flushPromises } from '@vue/test-utils'
+import { expect, test } from 'vitest'
+import type { User } from '../api'
 import { useSession } from '../stores/session'
+import { answers, branches, me, open, press, sent, type Page } from '../testing'
 
-type Answer = { status?: number; body?: unknown }
-let answers: Record<string, Answer | ((body: unknown) => Answer)>
-let sent: { address: string; body: unknown }[]
-
-const me: Me = {
-  organisation: 'Demo',
-  userId: 1,
-  name: 'Asha',
-  email: 'asha@demo.example',
-  permissions: ['activity.view', 'companies.manage', 'roles.manage', 'users.manage'],
-  companies: [{ id: 5, code: 'ONE', name: 'First company', currency: 'KES' }],
-}
 const jane: User = { id: 2, email: 'jane@demo.example', name: 'Jane', active: true, setUp: true, roles: [] }
 
-beforeEach(() => {
-  localStorage.clear()
-  sent = []
-  answers = { 'GET me': { body: me } }
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init: RequestInit) => {
-      const address = `${init.method} ${url.replace('/api/', '')}`
-      const body = init.body ? JSON.parse(init.body as string) : undefined
-      sent.push({ address, body })
-      const found = answers[address]
-      if (!found) throw new Error(`no answer for ${address}`)
-      const answer = typeof found === 'function' ? found(body) : found
-      return answer.body === undefined
-        ? new Response(null, { status: answer.status ?? 204 })
-        : Response.json(answer.body, { status: answer.status ?? 200 })
-    }),
-  )
-})
-
-let page: ReturnType<typeof mount>
-afterEach(() => page.unmount())
-
-async function open(address: string) {
-  const pinia = createPinia()
-  setActivePinia(pinia)
-  // The router is shared between tests, so go somewhere neutral first.
-  await router.replace('/status')
-  await router.replace(address)
-  page = mount(App, { global: { plugins: [pinia, router] } })
-  await flushPromises()
-  return page
-}
-
 const signedOut = { status: 401, body: { error: 'Please sign in.' } }
-const menu = (page: Awaited<ReturnType<typeof open>>) => page.findAll('nav a').map((a) => a.text())
+const menu = (page: Page) => page.findAll('nav a').map((a) => a.text())
 
 test('asks a stranger to sign in, then opens the page they wanted', async () => {
   answers['GET me'] = signedOut
   answers['GET users'] = { body: [jane] }
   answers['GET roles'] = { body: [] }
   answers['GET companies'] = { body: [] }
+  answers['GET dimensions'] = { body: [] }
   answers['POST sign-in'] = () => {
     answers['GET me'] = { body: me }
     return {}
@@ -93,7 +46,7 @@ test('shows why sign-in failed and clears the used code', async () => {
 })
 
 test('shows only what the user may do', async () => {
-  answers['GET me'] = { body: { ...me, permissions: ['activity.view'] } }
+  answers['GET me'] = { body: { ...me, permissions: ['activity.view'], companies: [{ ...me.companies[0], permissions: ['activity.view'] }] } }
   const page = await open('/users') // not allowed, so the first page opens
   expect(page.get('h1').text()).toBe('Welcome, Asha')
   expect(page.text()).toContain('First company')
@@ -128,37 +81,34 @@ test('sets up a sign-in from the link', async () => {
   expect(page.get('h1').text()).toBe('Welcome, Asha')
 })
 
-test('adds a user with a role for one company and shows the link once', async () => {
+test('adds a user with a role for one branch of one company and shows the link once', async () => {
   answers['GET users'] = { body: [] }
   answers['GET roles'] = { body: [{ id: 9, name: 'Staff', administrator: false, permissions: [] }] }
   answers['GET companies'] = { body: me.companies }
+  answers['GET dimensions'] = { body: [{ id: 3, code: 'BRANCH', name: 'Branch', companyIds: [5], values: branches }] }
   answers['POST users'] = { body: { token: '1.NEW' } }
   const page = await open('/users')
-  const press = async (text: string) => {
-    await page.findAll('button').find((b) => b.text() === text)!.trigger('click')
-    await flushPromises()
-  }
-  await press('Add user')
+  await press(page, 'Add user')
   await page.get('[name=name]').setValue('Jane')
   await page.get('[name=email]').setValue('jane@demo.example')
-  await press('Add role')
+  await press(page, 'Add role')
   await page.get('[aria-label=Company]').setValue(5)
+  await page.get('[aria-label="Limited to"]').setValue(32)
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(sent.find((s) => s.address === 'POST users')?.body).toMatchObject({
-    name: 'Jane', email: 'jane@demo.example', roles: [{ roleId: 9, companyId: 5 }],
+    name: 'Jane', email: 'jane@demo.example', roles: [{ roleId: 9, companyId: 5, valueId: 32 }],
   })
   const link = page.get('[aria-label="Set-up link"]').element as HTMLInputElement
   expect(link.value).toBe(`${location.origin}/set-up#1.NEW`)
-  await press('Close')
+  await press(page, 'Close')
   expect(page.find('[aria-label="Set-up link"]').exists()).toBe(false)
 })
 
 test('signs out', async () => {
   answers['POST sign-out'] = {}
   const page = await open('/')
-  await page.findAll('button').find((b) => b.text() === 'Sign out')!.trigger('click')
-  await flushPromises()
+  await press(page, 'Sign out')
   expect(useSession().me).toBeNull()
   expect(page.get('h1').text()).toBe('Sign in')
 })

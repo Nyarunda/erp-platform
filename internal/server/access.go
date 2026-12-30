@@ -21,8 +21,8 @@ type api struct {
 	wrong  *addressLimit
 }
 
-// routes is the full list of addresses for sign-in and access.
-func (a *api) routes(mux *http.ServeMux) {
+// accessRoutes is the full list of addresses for sign-in and access.
+func (a *api) accessRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sign-in", a.signIn)
 	mux.HandleFunc("POST /api/sign-out", a.signOut)
 	mux.HandleFunc("POST /api/set-up", a.startSetup)
@@ -39,22 +39,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/companies", a.signedIn(companies, add((*access.Session).AddCompany)))
 	mux.HandleFunc("PUT /api/companies/{id}", a.signedIn(companies, change((*access.Session).ChangeCompany)))
 
-	roles := access.Need{Permission: access.ManageRoles, ChangesAccess: true}
+	roles := access.Need{Permission: access.ManageRoles, ChangesSetup: true}
 	// Roles checks the permission itself, because either of two permissions is enough.
 	mux.HandleFunc("GET /api/roles", a.signedIn(access.Need{}, func(s *access.Session, _ *http.Request) (any, error) {
 		return s.Roles()
 	}))
 	mux.HandleFunc("POST /api/roles", a.signedIn(roles, add((*access.Session).AddRole)))
 	mux.HandleFunc("PUT /api/roles/{id}", a.signedIn(roles, change((*access.Session).ChangeRole)))
-	mux.HandleFunc("DELETE /api/roles/{id}", a.signedIn(roles, func(s *access.Session, r *http.Request) (any, error) {
-		id, err := pathID(r)
-		if err != nil {
-			return nil, err
-		}
-		return nil, s.DeleteRole(id)
-	}))
+	mux.HandleFunc("DELETE /api/roles/{id}", a.signedIn(roles, remove((*access.Session).DeleteRole)))
 
-	users := access.Need{Permission: access.ManageUsers, ChangesAccess: true}
+	users := access.Need{Permission: access.ManageUsers, ChangesSetup: true}
 	mux.HandleFunc("GET /api/users", a.signedIn(access.Need{Permission: access.ManageUsers}, func(s *access.Session, _ *http.Request) (any, error) {
 		return s.Users()
 	}))
@@ -245,6 +239,16 @@ func change[T any](work func(*access.Session, int32, T) error) func(*access.Sess
 	}
 }
 
+func remove(work func(*access.Session, int32) error) func(*access.Session, *http.Request) (any, error) {
+	return func(s *access.Session, r *http.Request) (any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return nil, err
+		}
+		return nil, work(s, id)
+	}
+}
+
 func body[T any](r *http.Request) (T, error) {
 	var in T
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
@@ -258,8 +262,10 @@ func body[T any](r *http.Request) (T, error) {
 	return in, nil
 }
 
-func pathID(r *http.Request) (int32, error) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+func pathID(r *http.Request) (int32, error) { return pathNumber(r, "id") }
+
+func pathNumber(r *http.Request, name string) (int32, error) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 32)
 	if err != nil || id <= 0 {
 		return 0, &access.Refusal{Reason: access.NotFound, Message: "This address does not exist."}
 	}

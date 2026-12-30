@@ -33,13 +33,25 @@ const actions: Record<string, string> = {
   'role.removed': 'Role removed',
   'company.added': 'Company added',
   'company.changed': 'Company changed',
+  'category.added': 'Category added',
+  'category.changed': 'Category changed',
+  'category.removed': 'Category removed',
+  'account.added': 'Account added',
+  'account.changed': 'Account changed',
+  'account.removed': 'Account removed',
+  'dimension.added': 'Dimension added',
+  'dimension.changed': 'Dimension changed',
+  'dimension.removed': 'Dimension removed',
+  'dimension_value.added': 'Dimension value added',
+  'dimension_value.changed': 'Dimension value changed',
+  'dimension_value.removed': 'Dimension value removed',
 }
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
   <h1 class="text-2xl font-semibold">Activity</h1>
-  <p class="mt-2 text-slate-600">Sign-ins and changes to access, newest first. These records cannot be changed.</p>
+  <p class="mt-2 text-slate-600">Sign-ins and changes to access and setup, newest first. These records cannot be changed.</p>
   <ErrorNote :text="error" />
   <div v-if="list.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">

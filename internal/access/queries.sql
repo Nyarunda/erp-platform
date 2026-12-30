@@ -1,7 +1,7 @@
 -- Row security limits every query to the tenant of the transaction.
 
--- name: LockAccess :exec
--- Changes to access in one tenant wait for each other until the transaction ends.
+-- name: LockSetup :exec
+-- Changes to access and setup in one tenant wait for each other until the transaction ends.
 SELECT pg_advisory_xact_lock(7302, current_tenant_id());
 
 -- name: GetTenant :one
@@ -79,20 +79,36 @@ INSERT INTO users (tenant_id, email, name) VALUES (current_tenant_id(), @email, 
 UPDATE users SET name = @name, is_active = @is_active WHERE user_id = @user_id;
 
 -- name: ListAssignments :many
-SELECT a.user_id, a.role_id, a.company_id, r.name AS role_name, c.code AS company_code
+SELECT a.user_id, a.role_id, a.company_id, a.value_id, v.dimension_id
 FROM role_assignments a JOIN roles r USING (tenant_id, role_id) LEFT JOIN companies c USING (tenant_id, company_id)
+  LEFT JOIN dimension_values v USING (tenant_id, value_id)
 WHERE sqlc.narg(user_id)::int IS NULL OR a.user_id = sqlc.narg(user_id)
-ORDER BY lower(r.name), c.code NULLS FIRST;
+ORDER BY lower(r.name), c.code NULLS FIRST, v.code NULLS FIRST;
+
+-- name: ListValuesWithin :many
+-- Each of the values, with everything below it in the tree.
+WITH RECURSIVE within AS (
+  SELECT value_id AS top_id, value_id FROM dimension_values WHERE value_id = ANY (@value_ids::int[])
+  UNION ALL
+  SELECT w.top_id, v.value_id FROM within w JOIN dimension_values v ON v.parent_id = w.value_id
+)
+SELECT top_id, value_id FROM within;
+
+-- name: ListValueNames :many
+SELECT v.value_id, d.name AS dimension_name, v.name FROM dimension_values v JOIN dimensions d USING (tenant_id, dimension_id);
 
 -- name: DeleteAssignments :exec
 DELETE FROM role_assignments WHERE user_id = @user_id;
 
 -- name: AddAssignment :exec
-INSERT INTO role_assignments (tenant_id, user_id, role_id, company_id)
-VALUES (current_tenant_id(), @user_id, @role_id, @company_id);
+INSERT INTO role_assignments (tenant_id, user_id, role_id, company_id, value_id)
+VALUES (current_tenant_id(), @user_id, @role_id, @company_id, @value_id);
 
--- name: RoleIsGivenForOneCompany :one
-SELECT EXISTS (SELECT FROM role_assignments WHERE role_id = @role_id AND company_id IS NOT NULL);
+-- name: RoleLimits :one
+-- Whether the role is given to anyone for one company only, or for one dimension value only.
+SELECT coalesce(bool_or(company_id IS NOT NULL), false)::boolean AS by_company,
+  coalesce(bool_or(value_id IS NOT NULL), false)::boolean AS by_value
+FROM role_assignments WHERE role_id = @role_id;
 
 -- name: ListRoles :many
 SELECT r.role_id, r.name, r.is_administrator,

@@ -216,8 +216,10 @@ Applications can read these tables but not write to them. They call the posting 
 ### Reporting tables
 
 ```sql
-account_categories (tenant_id, code, parent_code, statement,
-  normal_sign, ifrs18_class, cash_flow_class)
+account_categories (tenant_id, id, code, name, parent_id,
+  kind,                 -- asset | liability | equity | income | expense
+  statement, normal_sign, -- calculated from kind
+  ifrs18_class, cash_flow_class)
 
 report_definitions (tenant_id, id, code, name, statement)
 report_versions (tenant_id, report_id, version, status,

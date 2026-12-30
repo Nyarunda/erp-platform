@@ -52,7 +52,7 @@ const remove = (role: Role) =>
     <h2 class="text-lg font-semibold">{{ form.id ? 'Change role' : 'New role' }}</h2>
     <label class="label max-w-sm">Name <input v-model="form.name" class="input" name="name" maxlength="200" required /></label>
     <fieldset class="space-y-3">
-      <legend class="label">Permissions for the whole organisation</legend>
+      <legend class="label">Permissions</legend>
       <label v-for="(label, permission) in permissionLabels" :key="permission" class="flex items-start gap-3">
         <input v-model="form.permissions" type="checkbox" class="mt-1 size-4 accent-teal-700" :value="permission" :disabled="!session.can(String(permission))" />
         <span>{{ label.name }}<span class="hint mt-0 block">{{ label.hint }}</span></span>

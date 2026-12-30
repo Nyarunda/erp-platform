@@ -20,8 +20,15 @@ export const useSession = defineStore('session', () => {
     me.value = null
   }
 
-  /** Hides what the user cannot do. The server makes the real check. */
+  // These hide what the user cannot do. The server makes the real check.
+
+  /** For the whole organisation. */
   const can = (permission: string) => me.value?.permissions.includes(permission) ?? false
 
-  return { me, load, signOut, can }
+  /** For one company, or for any company when none is given. */
+  const canIn = (permission: string, companyId?: number) =>
+    can(permission) ||
+    (me.value?.companies ?? []).some((c) => (companyId === undefined || c.id === companyId) && c.permissions.includes(permission))
+
+  return { me, load, signOut, can, canIn }
 })

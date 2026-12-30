@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Foundation, organisations, companies, users, roles and sign-in are built. No finance features yet |
+| State | Foundation, organisations, companies, users, roles, sign-in, accounts, categories and dimensions are built. Nothing can be posted yet |
 | Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
 | Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
@@ -40,7 +40,8 @@ All of these also run on every pull request.
 ## Code rules
 
 - Read and write tenant data only through `database.InTenant`.
-- Add an API address with `signedIn` in `internal/server/access.go` and state the permission it needs. Add it to the lists in `access_test.go`.
+- Add an API address with `signedIn` or, for one company, `inCompany` in `internal/server`, and state the permission it needs. Add it to the lists in `access_test.go`.
+- A role can be limited to a dimension value, such as a branch. An address that accepts part of the access (`Partly`) must limit what it returns. Check a single record with `Can` and its place.
 - Add a permission in `internal/access/access.go` and its words in `web/src/permissions.ts`.
 - Record changes to access and setup with `record`.
 - Add database changes as a new file in `db/migrations`. Never edit a migration that is on `main`.
