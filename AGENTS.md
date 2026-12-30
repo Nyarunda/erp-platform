@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Project | Core ERP on one finance engine, with industry apps built around it later |
-| State | Design. No application code yet |
-| Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries are proposals until roadmap item 1 is done: see [tech-design](specs/tech-design.md) |
-| Tests and commands | None yet. Roadmap item 1 adds them here |
+| State | Foundation built: server, first page, migrations and automatic checks. No business features yet |
+| Stack | PostgreSQL, Go, Vue with Tailwind CSS. Libraries: see [tech-design](specs/tech-design.md#go-vue-and-the-ledger) |
+| Tests and commands | See [Commands](#commands). Setup is in [docs/running.md](docs/running.md) |
 
 This file wins over surrounding code and general standards. If a rule is wrong, change it here first.
 
@@ -25,6 +25,23 @@ This file wins over surrounding code and general standards. If a rule is wrong, 
 - Never touch, stage or revert someone else's uncommitted files.
 - Work on `feature/<slug>`, one pull request per feature. Merge only when the owner says so.
 - Never commit secrets, client data or real personal data. Test data is invented.
+
+## Commands
+
+| To | Run |
+| --- | --- |
+| Test the server and database rules | `go test ./...`, with `ERP_TEST_DATABASE_URL` set. Without a database the tests fail; they never skip |
+| Check and test the pages | `npm run check` and `npm test` in `web` |
+| Build everything | `npm run build` in `web`, then `go build -o bin/ ./cmd/erp` |
+| Update generated code after changing SQL | `go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0 generate` |
+
+All of these also run on every pull request.
+
+## Code rules
+
+- Read and write tenant data only through `database.InTenant`.
+- Add database changes as a new file in `db/migrations`. Never edit a migration that is on `main`.
+- Never edit generated code in a `trialdb` or other sqlc folder. Change the SQL and generate it again.
 
 ## Finance rules
 
