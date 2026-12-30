@@ -11,8 +11,9 @@ const (
 	maxWrong    = 50
 	wrongPeriod = 5 * time.Minute
 
-	maxPostings   = 30
-	postingPeriod = time.Minute
+	maxPostings      = 30
+	maxBatchPostings = 1000
+	postingPeriod    = time.Minute
 )
 
 // limit counts the tries of each network address or user, and starts again every period.

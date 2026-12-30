@@ -191,7 +191,7 @@ func TestPostingRules(t *testing.T) {
 	s, _ := newShop(t)
 	branch, limit := s.mombasa.DimensionID, "1000.50"
 	rules, single := s.path+"/posting-rules", s.path+"/dimension-rules"
-	s.save("PUT", rules, finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: branch, ClearingAccountID: s.clearing.ID}, JournalLimit: &limit})
+	s.save("PUT", rules, finance.ChangedSettings{PostingSettings: finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: branch, ClearingAccountID: s.clearing.ID}, JournalLimit: &limit}})
 	s.save("POST", single, finance.DimensionRule{AccountID: &s.rent.ID, DimensionID: branch, Rule: "within", ValueID: &s.coast.ID})
 	s.save("POST", single, finance.DimensionRule{DimensionID: branch, Rule: "default", ValueID: &s.nairobi.ID})
 	read := func() (out finance.PostingRules) { s.send("GET", rules, nil, &out); return out }
@@ -220,10 +220,10 @@ func TestPostingRules(t *testing.T) {
 		s.refused("POST", single, in, 422, text)
 	}
 	for _, account := range []int32{s.debtors.ID, missing} {
-		s.refused("PUT", rules, finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: branch, ClearingAccountID: account}}, 422, "Choose a clearing account")
+		s.refused("PUT", rules, finance.ChangedSettings{PostingSettings: finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: branch, ClearingAccountID: account}}}, 422, "Choose a clearing account")
 	}
-	s.refused("PUT", rules, finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: missing, ClearingAccountID: s.clearing.ID}}, 422, "Choose a dimension")
-	s.refused("PUT", rules, finance.PostingSettings{JournalLimit: &bad}, 422, "largest journal as a plain number")
+	s.refused("PUT", rules, finance.ChangedSettings{PostingSettings: finance.PostingSettings{Balancing: &finance.Balancing{DimensionID: missing, ClearingAccountID: s.clearing.ID}}}, 422, "Choose a dimension")
+	s.refused("PUT", rules, finance.ChangedSettings{PostingSettings: finance.PostingSettings{JournalLimit: &bad}}, 422, "largest journal as a plain number")
 	s.refused("PUT", fmt.Sprint("/api/dimensions/", branch), finance.Dimension{Code: "BRANCH", Name: "Branch"}, 422, "posting rules of a company use")
 	s.save("PUT", fmt.Sprint("/api/dimensions/", branch), finance.Dimension{Code: "BRANCH", Name: "Branches", CompanyIDs: []int32{s.id, s.other}})
 	turned := s.nairobi
@@ -234,9 +234,14 @@ func TestPostingRules(t *testing.T) {
 	s.save("DELETE", fmt.Sprint(single, "/", got.Rules[0].ID), nil)
 	s.refused("DELETE", fmt.Sprint(single, "/", got.Rules[0].ID), nil, 404, "does not exist")
 	s.refused("PUT", fmt.Sprint(single, "/", got.Rules[0].ID), finance.DimensionRule{DimensionID: branch, Rule: "required"}, 404, "does not exist")
-	s.save("PUT", rules, finance.PostingSettings{})
+	s.refused("PUT", rules, finance.ChangedSettings{}, 422, "Give a reason")
+	s.save("PUT", rules, finance.ChangedSettings{Reason: "Branches are closed"})
+	s.save("PUT", rules, finance.ChangedSettings{}) // the balancing stays the same
 	if got := read(); got.Balancing != nil || got.JournalLimit != nil || len(got.Rules) != 1 || got.Rules[0].Rule != "required" {
 		t.Errorf("got %+v", got)
+	}
+	if first := list[access.Activity](s.browser, "/api/activity"); !strings.HasSuffix(first[1].Detail, "Reason: Branches are closed") {
+		t.Errorf("got %+v", first[:2])
 	}
 	s.recorded("posting_settings.changed", "dimension_rule.added", "dimension_rule.changed", "dimension_rule.removed")
 }
@@ -246,7 +251,7 @@ func TestDrafts(t *testing.T) {
 	jane := s.colleague("jane", &s.id, &s.mombasa.ID, access.PostJournals)
 	omar := s.colleague("omar", &s.id, nil, access.PostJournals)
 	drafts := s.path + "/journal-drafts"
-	unfinished := finance.JournalText{Date: "", Description: "Later", Lines: []finance.JournalLine{{Debit: "12,"}}}
+	unfinished := finance.NewDraft{JournalText: finance.JournalText{Date: "", Description: "Later", Lines: []finance.JournalLine{{Debit: "12,"}}}}
 	var mine, theirs finance.DraftVersion
 	if status := jane.send("POST", drafts, unfinished, &mine); status != 200 {
 		t.Fatalf("save a draft: %d", status)
@@ -263,8 +268,8 @@ func TestDrafts(t *testing.T) {
 
 	ready := s.journal(line(s.rent, "10", "", s.mombasa), line(s.bank, "", "10", s.mombasa))
 	address := fmt.Sprint(drafts, "/", mine.ID)
-	omar.save("PUT", address, finance.ChangedDraft{JournalText: ready.JournalText, Version: 1})
-	jane.refused("PUT", address, finance.ChangedDraft{JournalText: ready.JournalText, Version: 1}, 422, "Someone else has changed")
+	omar.save("PUT", address, finance.ChangedDraft{NewDraft: finance.NewDraft{JournalText: ready.JournalText}, Version: 1})
+	jane.refused("PUT", address, finance.ChangedDraft{NewDraft: finance.NewDraft{JournalText: ready.JournalText}, Version: 1}, 422, "Someone else has changed")
 	ready.Draft = &finance.DraftVersion{ID: mine.ID, Version: 1}
 	jane.refused("POST", s.path+"/journals", ready, 422, "Someone else has changed")
 	ready.Draft.Version = 2

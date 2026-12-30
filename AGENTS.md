@@ -46,6 +46,8 @@ All of these also run on every pull request.
 - Add a permission in `internal/access/access.go` and its words in `web/src/permissions.ts`.
 - Record changes to access and setup with `record`.
 - Build pages from the shared classes and named colours in `web/src/style.css`. Never use a fixed colour such as `slate-600` in a page, because dark mode would break. Take icons from `@lucide/vue`.
+- Give `run` of `useAction` a short text, such as `Account saved`, so that the user sees that a change worked. For work on many items, call `runAll` of `useProgress`, one request for each item. Each request must be safe to repeat.
+- Put settings of the finance module on **Finance setup**, or link to their page from there.
 - Give a new page a `group` and an `icon` in `web/src/router.ts`. Add a menu group only with its first page.
 - Post to the ledger only through `post_batch` and `reverse_batch`. Add a new refusal as a named rule in SQL and its words in `internal/finance/posting.go`.
 - Add database changes as a new file in `db/migrations`. Never edit a migration that is on `main`.

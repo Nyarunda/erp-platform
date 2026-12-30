@@ -47,7 +47,7 @@ const save = (user: User) =>
     }
     form.value = undefined
     await load()
-  })
+  }, `${user.name} saved`)
 
 const reset = (user: User) =>
   run(async () => {
@@ -56,7 +56,7 @@ const reset = (user: User) =>
     const { token } = await call<{ token: string }>('POST', `users/${user.id}/reset`)
     link.value = { token, name: user.name }
     await load()
-  })
+  }, `Sign-in of ${user.name} reset`)
 
 const state = (user: User) => (!user.active ? 'Switched off' : user.setUp ? 'Active' : 'Waiting for set-up')
 

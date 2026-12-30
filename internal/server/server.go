@@ -22,7 +22,8 @@ type Database interface {
 // New returns the handler for all requests. pages holds the built Vue files.
 func New(db Database, users *access.Service, pages fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	a := &api{access: users, wrong: newLimit(maxWrong, wrongPeriod), postings: newLimit(maxPostings, postingPeriod)}
+	a := &api{access: users, wrong: newLimit(maxWrong, wrongPeriod), postings: newLimit(maxPostings, postingPeriod),
+		batchPostings: newLimit(maxBatchPostings, postingPeriod)}
 	a.accessRoutes(mux)
 	a.financeRoutes(mux)
 	a.journalRoutes(mux)

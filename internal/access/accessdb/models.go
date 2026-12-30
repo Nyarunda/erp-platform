@@ -180,21 +180,39 @@ type GlEntry struct {
 	AccountIsGroup bool
 }
 
+type JournalBatch struct {
+	TenantID       int32
+	CompanyID      int32
+	JournalBatchID int32
+	Name           string
+	CreatedBy      int32
+	CreatedAt      pgtype.Timestamptz
+}
+
 type JournalDraft struct {
-	TenantID  int32
-	CompanyID int32
-	DraftID   int32
-	Version   int32
-	Content   []byte
-	CreatedBy int32
-	SavedBy   int32
-	SavedAt   pgtype.Timestamptz
+	TenantID       int32
+	CompanyID      int32
+	DraftID        int32
+	Version        int32
+	Content        []byte
+	CreatedBy      int32
+	SavedBy        int32
+	SavedAt        pgtype.Timestamptz
+	JournalBatchID *int32
 }
 
 type JournalLimit struct {
 	TenantID  int32
 	CompanyID int32
 	Amount    pgtype.Numeric
+}
+
+type JournalTemplate struct {
+	TenantID   int32
+	CompanyID  int32
+	TemplateID int32
+	Name       string
+	Content    []byte
 }
 
 type Period struct {

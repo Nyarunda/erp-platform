@@ -57,6 +57,9 @@ const actions: Record<string, string> = {
   'dimension_rule.added': 'Dimension rule added',
   'dimension_rule.changed': 'Dimension rule changed',
   'dimension_rule.removed': 'Dimension rule removed',
+  'journal_template.added': 'Journal template added',
+  'journal_template.changed': 'Journal template changed',
+  'journal_template.removed': 'Journal template removed',
 }
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 </script>

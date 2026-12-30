@@ -27,7 +27,7 @@ const save = (company: Company) =>
     await (company.id ? call('PUT', `companies/${company.id}`, company) : call('POST', 'companies', company))
     form.value = undefined
     await load()
-  })
+  }, `${company.name} saved`)
 </script>
 
 <template>

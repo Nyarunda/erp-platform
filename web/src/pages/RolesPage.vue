@@ -31,14 +31,14 @@ const save = (role: Role) =>
     await (role.id ? call('PUT', `roles/${role.id}`, role) : call('POST', 'roles', role))
     form.value = undefined
     await Promise.all([load(), session.load()]) // the user may have this role too
-  })
+  }, `${role.name} saved`)
 
 const remove = (role: Role) =>
   run(async () => {
     removing.value = undefined
     await call('DELETE', `roles/${role.id}`)
     await load()
-  })
+  }, `${role.name} removed`)
 </script>
 
 <template>

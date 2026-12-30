@@ -1,4 +1,4 @@
-import type { Account, DimensionRule, JournalLine } from './api'
+import type { Account, DimensionRule, Draft, JournalLine } from './api'
 
 // Amounts are whole numbers of ten-thousandths, never floating point, so that sums are exact.
 const decimals = 4
@@ -37,6 +37,9 @@ export const isEmpty = (l: JournalLine) => !l.accountId && !l.note && !l.debit &
 export const net = (l: JournalLine) => (toUnits(l.debit) ?? 0n) - (toUnits(l.credit) ?? 0n)
 
 export const sum = (amounts: bigint[]) => amounts.reduce((total, a) => total + a, 0n)
+
+export const draftName = (d: Draft) => d.description || 'Draft without a description'
+export const draftTotal = (d: Draft) => money(sum(d.lines.map((l) => toUnits(l.debit) ?? 0n)))
 
 /** The rule for a dimension on an account: its own, else that of the nearest group, else that of the company. */
 export function ruleFor(rules: DimensionRule[], accounts: Account[], accountId: number, dimensionId: number) {

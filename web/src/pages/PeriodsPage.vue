@@ -63,7 +63,7 @@ const send = (method: string, address: string, body?: unknown) =>
     form.value = undefined
     question.value = undefined
     await load()
-  })
+  }, 'Saved')
 
 const addYear = (choice: { month: number; year: number; months: number }) =>
   send('POST', 'years', {

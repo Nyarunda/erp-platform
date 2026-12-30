@@ -81,6 +81,8 @@ Nothing can be posted yet. Every later module, such as invoices, stock and depre
 
 ## Open questions
 
+The owner confirmed all three defaults on 30 December 2026.
+
 | Question | Default if nobody answers |
 | --- | --- |
 | Must a second person approve a journal? | No. Someone can save a draft for a colleague to post |
