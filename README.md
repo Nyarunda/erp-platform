@@ -1,0 +1,14 @@
+# ERP platform
+
+One ERP platform for SACCOs, insurance, property management, schools and other businesses. Every industry app uses the same finance core, and differences between clients are setup, not code.
+
+**State:** design. There is no application code yet.
+
+| Read | For |
+| --- | --- |
+| [specs/brief.md](specs/brief.md) | What we are building and for whom |
+| [specs/tech-design.md](specs/tech-design.md) | How it will be built, and the decisions so far |
+| [specs/roadmap.md](specs/roadmap.md) | What comes next, in order |
+| [docs/finance/design.md](docs/finance/design.md) | Full finance and reporting design |
+| [AGENTS.md](AGENTS.md) | Rules for everyone who changes this repository |
+| [docs/source](docs/source) | The first two finance documents, kept unchanged |

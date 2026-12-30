@@ -1,0 +1,3 @@
+{"feature": "<slug>", "title": "<Feature name>", "scripts": [
+  {"id": "1", "title": "<what the user achieves>", "who": "<role>", "where": "<menu path>", "prepare": "<data to prepare>",
+   "steps": ["<step in plain words>"], "expected": "<what they should see>", "covers": ["acceptance 1"]}]}
