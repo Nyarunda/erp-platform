@@ -16,7 +16,9 @@ const { busy, error, run } = useAction()
 const accounts = ref<Account[]>([])
 const dimensions = ref<Dimension[]>([])
 const rules = ref<DimensionRule[]>()
-const settings = ref({ dimensionId: null as number | null, clearingAccountId: null as number | null, limit: '' })
+const settings = ref({ dimensionId: null as number | null, clearingAccountId: null as number | null, limit: '', refuseLater: false, timeZone: '' })
+const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const zones = computed(() => [...new Set([...Intl.supportedValuesOf('timeZone'), ownZone, settings.value.timeZone])].filter(Boolean).sort())
 const stored = ref<PostingRules>()
 const templates = ref<JournalTemplate[]>([])
 const reason = ref('')
@@ -33,6 +35,7 @@ const otherPages = [
   { path: '/categories', name: 'Categories', hint: 'How accounts are grouped in reports', permission: 'accounts.view' },
   { path: '/dimensions', name: 'Dimensions', hint: 'What you compare results by, such as branch', permission: 'accounts.view' },
   { path: '/periods', name: 'Periods', hint: 'Fiscal years, and which months are open', permission: 'periods.view' },
+  { path: '/approval-setup', name: 'Approval setup', hint: 'Who approves what, for all companies', permission: 'approvals.manage' },
 ].filter((p) => session.canIn(p.permission))
 const mayChange = computed(() => may('posting.manage'))
 
@@ -63,6 +66,8 @@ const load = async () => {
     dimensionId: r.balancing?.dimensionId ?? null,
     clearingAccountId: r.balancing?.clearingAccountId ?? null,
     limit: r.journalLimit === null ? '' : shown(r.journalLimit),
+    refuseLater: r.todayIn !== null,
+    timeZone: r.todayIn ?? ownZone,
   }
 }
 watch(
@@ -76,11 +81,12 @@ watch(
 )
 
 const saveSettings = () => {
-  const { dimensionId, clearingAccountId, limit } = settings.value
+  const { dimensionId, clearingAccountId, limit, refuseLater, timeZone } = settings.value
   return run(async () => {
     await call('PUT', `companies/${companyId.value}/posting-rules`, {
       balancing: dimensionId ? { dimensionId, clearingAccountId } : null,
       journalLimit: limit.trim() ? plain(limit) : null,
+      todayIn: refuseLater ? timeZone : null,
       reason: reason.value,
     })
     await load()
@@ -154,6 +160,17 @@ const save = (r: DimensionRule) => change(r.id ? 'PUT' : 'POST', r.id, { ...r, v
           <input v-model="settings.limit" class="input" name="limit" inputmode="decimal" autocomplete="off" />
           <span class="hint block font-normal">Stops typing mistakes, such as a nil too many. Leave it empty for no limit</span>
         </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="flex items-start gap-2.5">
+            <input v-model="settings.refuseLater" type="checkbox" class="mt-0.5 size-4" name="refuse-later" />
+            <span><span class="font-medium">Refuse dates after today</span><span class="hint block">Stops a wrong month or year. It counts for every posting, also for reversals</span></span>
+          </label>
+          <label v-if="settings.refuseLater" class="label">
+            Time zone
+            <select v-model="settings.timeZone" class="input" name="time-zone"><option v-for="z in zones" :key="z" :value="z">{{ z.replaceAll('_', ' ') }}</option></select>
+            <span class="hint block font-normal">Says when a new day starts for this company</span>
+          </label>
+        </div>
         <div v-if="mayChange" class="flex items-center gap-3">
           <button class="button" :disabled="busy">Save</button>
         </div>

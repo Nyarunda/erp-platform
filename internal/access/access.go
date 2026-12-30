@@ -35,6 +35,9 @@ const (
 	ManagePeriods Permission = "periods.manage"
 	ReopenPeriods Permission = "periods.reopen"
 
+	SeeApprovals    Permission = "approvals.view"
+	ManageApprovals Permission = "approvals.manage"
+
 	SeeJournals        Permission = "journals.view"
 	PostJournals       Permission = "journals.post"
 	PostAdjustments    Permission = "journals.adjust"
@@ -57,6 +60,8 @@ var permissions = map[Permission]struct {
 	ManageAccounts:   {perCompany: true, includes: []Permission{SeeAccounts}},
 	ManageDimensions: {includes: []Permission{SeeAccounts}},
 	SeePeriods:       {perCompany: true, perValue: true},
+	SeeApprovals:     {perCompany: true},
+	ManageApprovals:  {includes: []Permission{SeeApprovals}},
 	ManagePeriods:    {perCompany: true, includes: []Permission{SeePeriods}},
 	ReopenPeriods:    {perCompany: true, includes: []Permission{SeePeriods}},
 	SeeJournals:      {perCompany: true, perValue: true},
@@ -279,6 +284,8 @@ type Need struct {
 	// ChangesSetup makes the request wait for other changes to access and setup in the tenant,
 	// so that its own checks cannot be out of date.
 	ChangesSetup bool
+	// Automatic is a request that the page makes by itself. It does not keep the session alive.
+	Automatic bool
 }
 
 // InSession checks the session and the permission, then does the work, all in one transaction.
@@ -300,7 +307,7 @@ func (s *Service) InSession(ctx context.Context, token string, need Need, work f
 		if err != nil {
 			return err
 		}
-		if user.IsStale {
+		if user.IsStale && !need.Automatic {
 			if err := sc.q.TouchSession(ctx, hash); err != nil {
 				return err
 			}

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { Check, Plus, TriangleAlert, X } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { Check, FileSpreadsheet, Plus, TriangleAlert, X } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   call, type Account, type Combination, type Dimension, type Draft, type FiscalYear, type Journal, type JournalBatch, type JournalLine,
-  type JournalRef, type JournalTemplate, type JournalText, type PostingRules,
+  type JournalRef, type JournalTemplate, type JournalText, type PostingRules, type UsedReference,
 } from '../api'
+import { approvalStatuses } from '../approvals'
 import AccountInput from '../components/AccountInput.vue'
 import ErrorNote from '../components/ErrorNote.vue'
-import { emptyLine, isEmpty, money, net, newKey, notTogether, plain, ruleFor, sum, today, toUnits } from '../journals'
+import { linesFrom } from '../journalLines'
+import { dayName, emptyLine, isEmpty, money, net, newKey, notTogether, plain, ruleFor, sum, today, todayIn, toUnits } from '../journals'
 import { monthName } from '../periods'
 import { indent, inOrder } from '../tree'
 import { useToasts } from '../stores/toasts'
@@ -36,7 +38,13 @@ const lineOf = (l: JournalLine): Line => ({
 })
 
 const form = ref<Omit<JournalText, 'lines'> & { lines: Line[] }>()
-const draft = ref<{ id: number; version: number }>()
+const draft = ref<Pick<Draft, 'id' | 'version' | 'approval'>>()
+/** A draft that waits for approval cannot change. */
+const locked = computed(() => draft.value?.approval?.status === 'waiting')
+/** Whether some journals of this company need approval. */
+const approval = ref(false)
+/** The message to the approvers, while its form is open. */
+const note = ref<string>()
 const batches = ref<JournalBatch[]>([])
 const batchId = ref<number | null>(null)
 const templates = ref<JournalTemplate[]>([])
@@ -48,7 +56,7 @@ const dimensions = ref<Dimension[]>([])
 const combinations = ref<Combination[]>([])
 const showAll = ref(false)
 const years = ref<FiscalYear[]>([])
-const rules = ref<PostingRules>({ balancing: null, journalLimit: null, posted: false, rules: [] })
+const rules = ref<PostingRules>({ balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [] })
 const key = newKey() // one for this page, so that a second press cannot post twice
 
 const choices = computed(() => accounts.value.filter((a) => !a.group && !a.control && a.active))
@@ -56,7 +64,7 @@ const choices = computed(() => accounts.value.filter((a) => !a.group && !a.contr
 void run(async () => {
   if (companyId.value === undefined) return
   const from = `companies/${companyId.value}`
-  const [a, d, c, y, r, b, t] = await Promise.all([
+  const [a, d, c, y, r, b, t, s] = await Promise.all([
     call<Account[]>('GET', `${from}/accounts`),
     call<Dimension[]>('GET', 'dimensions'),
     call<Combination[]>('GET', 'dimension-combinations'),
@@ -64,6 +72,7 @@ void run(async () => {
     call<PostingRules>('GET', `${from}/posting-rules`),
     call<JournalBatch[]>('GET', `${from}/journal-batches`),
     call<JournalTemplate[]>('GET', `${from}/journal-templates`),
+    call<{ on: boolean }>('GET', `${from}/journal-approval`),
   ])
   accounts.value = a
   dimensions.value = d.filter((one) => one.companyIds.includes(companyId.value!))
@@ -73,6 +82,7 @@ void run(async () => {
   batches.value = b
   batchId.value = b.find((one) => one.id === Number(route.query.batch))?.id ?? null
   templates.value = t
+  approval.value = s.on
   form.value = await start(from)
 })
 
@@ -81,7 +91,7 @@ async function start(from: string) {
   if (route.query.draft) {
     const found = (await call<Draft[]>('GET', `${from}/journal-drafts`)).find((d) => d.id === Number(route.query.draft))
     if (found) {
-      draft.value = { id: found.id, version: found.version }
+      draft.value = { id: found.id, version: found.version, approval: found.approval }
       batchId.value = found.batchId
       return { date: found.date, reference: found.reference, description: found.description, lines: found.lines.map(lineOf) }
     }
@@ -112,6 +122,54 @@ function fromTemplate() {
 function useTemplate() {
   form.value = fromTemplate() ?? form.value
 }
+
+/** The panel for loading lines from Excel, while it is open. */
+const loading = ref<{ problems: string[] }>()
+const headings = computed(() => ['Account', 'Note', 'Debit', 'Credit', ...dimensions.value.map((d) => d.name)])
+
+/** Only fills in the page. What it loads is saved and checked like typed lines. */
+async function load(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || !form.value) return
+  loading.value = { problems: [] }
+  let loaded
+  try {
+    const { readWorkbook } = await import('../workbook')
+    loaded = linesFrom(readWorkbook(new Uint8Array(await file.arrayBuffer())), accounts.value, dimensions.value, rules.value.rules)
+  } catch {
+    loaded = { lines: [], unused: [], problems: ['This file cannot be read. In Excel, press Save As and choose Excel Workbook (.xlsx), up to 5 MB.'] }
+  }
+  input.value = '' // so that the same file can be chosen again after a correction
+  if (loaded.problems.length) {
+    loading.value = { problems: loaded.problems }
+    return
+  }
+  form.value.lines = loaded.lines.map((l) => {
+    const line = lineOf(l)
+    setAccount(line, line.accountId)
+    return line
+  })
+  loading.value = undefined
+  toasts.show(`${loaded.lines.length} lines loaded${loaded.unused.length ? `. Not used: ${loaded.unused.join(', ')}` : ''}`)
+}
+
+/** An earlier journal with the same reference, to warn about recording something twice. */
+const earlier = ref<UsedReference | null>(null)
+let asked = 0
+async function findReference() {
+  const text = form.value?.reference.trim() ?? ''
+  const turn = ++asked
+  const found = text && may('journals.view')
+    ? await call<UsedReference | null>('GET', `companies/${companyId.value}/journal-reference?text=${encodeURIComponent(text)}`).catch(() => null) // it is only a warning
+    : null
+  if (turn === asked) earlier.value = found
+}
+watch(() => form.value?.reference, () => {
+  earlier.value = null
+  asked++ // an answer about the old text comes too late
+})
+watch(form, (now, before) => now && now !== before && void findReference())
 
 const otherCurrency = (l: JournalLine) => {
   const own = accounts.value.find((a) => a.id === l.accountId)?.currency
@@ -176,6 +234,7 @@ const findings = computed<Finding[]>(() => {
   }
   const balancing = dimensions.value.find((d) => d.id === rules.value.balancing?.dimensionId)
   if (balancing && balanced && unfinished < 0) list.push(balancingFinding(balancing, used))
+  if (earlier.value) list.push({ state: 'note', text: `${earlier.value.number} of ${dayName(earlier.value.date)} has the same reference. You can still post this one` })
   return list
 })
 const ready = computed(() => findings.value.length > 0 && findings.value.every((f) => f.state !== 'wrong'))
@@ -183,6 +242,7 @@ const ready = computed(() => findings.value.length > 0 && findings.value.every((
 function periodFinding(date: string): Finding {
   const period = years.value.flatMap((y) => y.periods).find((p) => p.starts <= date && date <= p.ends)
   if (!date) return { state: 'wrong', text: 'Choose a date' }
+  if (rules.value.todayIn && date > todayIn(rules.value.todayIn)) return { state: 'wrong', text: 'This date is after today, and your company does not allow that' }
   if (!period) return { state: 'wrong', text: 'No fiscal year has this date' }
   const month = monthName(period.starts)
   if (period.status === 'open') return { state: 'right', text: `${month} is open` }
@@ -211,18 +271,37 @@ const text = (f: NonNullable<typeof form.value>): JournalText => ({
   lines: f.lines.map(({ row: _, ...l }) => ({ ...l, debit: plain(l.debit), credit: plain(l.credit), currencyAmount: plain(l.currencyAmount) })),
 })
 
-const save = (f: NonNullable<typeof form.value>) =>
-  run(async () => {
-    const body = { ...text(f), batchId: batchId.value }
-    const address = `companies/${companyId.value}/journal-drafts`
-    if (draft.value) {
-      await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
-      draft.value.version++
-    } else {
-      draft.value = await call<{ id: number; version: number }>('POST', address, body)
-      await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
-    }
-  }, 'Draft saved. It is not posted yet')
+async function saveDraft(f: NonNullable<typeof form.value>) {
+  const body = { ...text(f), batchId: batchId.value }
+  const address = `companies/${companyId.value}/journal-drafts`
+  if (draft.value) {
+    await call('PUT', `${address}/${draft.value.id}`, { ...body, version: draft.value.version })
+    draft.value.version++
+  } else {
+    draft.value = { ...(await call<{ id: number; version: number }>('POST', address, body)), approval: null }
+    await router.replace({ query: { company: companyId.value, draft: draft.value.id } })
+  }
+  // Another content ends an approval, so ask how it stands now.
+  if (draft.value.approval) {
+    draft.value.approval = (await call<Draft[]>('GET', address)).find((d) => d.id === draft.value?.id)?.approval ?? null
+  }
+}
+const save = (f: NonNullable<typeof form.value>) => run(() => saveDraft(f), 'Draft saved. It is not posted yet')
+
+/** Saves the journal as a draft and asks for approval of it. */
+async function send(f: NonNullable<typeof form.value>) {
+  f.lines = f.lines.filter((l) => !isEmpty(l))
+  let request = 0
+  const sent = await run(async () => {
+    await saveDraft(f)
+    const address = `companies/${companyId.value}/journal-drafts/${draft.value!.id}/send`
+    request = (await call<{ requestId: number }>('POST', address, { version: draft.value!.version, note: note.value ?? '' })).requestId
+  })
+  if (!sent) return
+  note.value = undefined
+  toasts.show(request ? 'Sent for approval' : 'This journal needs no approval. You can post it')
+  if (request) await router.push(`/approvals/${request}`)
+}
 
 const saveTemplate = (f: NonNullable<typeof form.value>, as: { id: number; name: string }) =>
   run(async () => {
@@ -243,7 +322,7 @@ async function post(f: NonNullable<typeof form.value>) {
   f.lines = f.lines.filter((l) => !isEmpty(l))
   let posted: JournalRef | undefined
   await run(async () => {
-    posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ?? null })
+    posted = await call<JournalRef>('POST', `companies/${companyId.value}/journals`, { ...text(f), key, draft: draft.value ? { id: draft.value.id, version: draft.value.version } : null })
   })
   if (posted) toasts.show(`${posted.number} posted`)
   if (posted) await router.replace({ path: `/journals/${posted.id}`, query: { company: companyId.value } })
@@ -255,13 +334,16 @@ async function post(f: NonNullable<typeof form.value>) {
   <form v-if="form" class="mt-3" @submit.prevent="post(form)">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 class="page-title">New journal <span class="badge ml-1 align-middle">{{ draft ? 'Draft' : 'Not saved' }}</span></h1>
+        <h1 class="page-title">New journal <span class="badge ml-1 align-middle">{{ draft ? 'Draft' : 'Not saved' }}</span>
+          <RouterLink v-if="draft?.approval && draft.approval.status !== 'withdrawn'" class="badge ml-1 align-middle" :class="approvalStatuses[draft.approval.status]?.badge" :to="`/approvals/${draft.approval.requestId}`">{{ approvalStatuses[draft.approval.status]?.name }}</RouterLink>
+        </h1>
         <p class="hint">{{ company?.name }}, in {{ company?.currency }}. It gets its number when you post it.</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button v-if="may('posting.manage') && !naming" type="button" class="button-plain" :disabled="busy" @click="nameTemplate">Save as template</button>
-        <button type="button" class="button-plain" :disabled="busy" @click="save(form)">Save draft</button>
-        <button class="button" :disabled="busy || !ready"><Check class="size-4" aria-hidden="true" />Post journal</button>
+        <button type="button" class="button-plain" :disabled="busy || locked" @click="save(form)">Save draft</button>
+        <button v-if="approval && !locked && draft?.approval?.status !== 'approved' && note === undefined" type="button" class="button-plain" :disabled="busy || !ready" @click="note = ''">Send for approval</button>
+        <button class="button" :disabled="busy || !ready || locked"><Check class="size-4" aria-hidden="true" />Post journal</button>
       </div>
     </div>
     <ErrorNote :text="error" />
@@ -274,7 +356,13 @@ async function post(f: NonNullable<typeof form.value>) {
       <button type="button" class="button" :disabled="busy || !naming.name.trim()" @click="saveTemplate(form, naming)">Save template</button>
       <button type="button" class="button-plain" @click="naming = undefined">Cancel</button>
     </div>
-    <div v-if="templates.length || batches.length" class="card mt-3 grid gap-4 sm:grid-cols-2">
+    <div v-if="note !== undefined" class="card mt-3 flex flex-wrap items-end gap-3">
+      <label class="label w-full max-w-lg">Message for the approvers, if you like <input v-model="note" class="input" name="note" maxlength="500" /></label>
+      <button type="button" class="button" :disabled="busy || !ready" @click="send(form)">Send</button>
+      <button type="button" class="button-plain" @click="note = undefined">Cancel</button>
+    </div>
+    <p v-if="locked" class="card mt-3">This journal waits for approval, so it cannot change now. To change it, <RouterLink class="link" :to="`/approvals/${draft!.approval!.requestId}`">open the request</RouterLink> and withdraw it.</p>
+    <div v-if="templates.length || batches.length" :inert="locked" class="card mt-3 grid gap-4 sm:grid-cols-2">
       <label v-if="templates.length" class="label">
         Start from
         <select v-model="templateId" class="input" name="template" @change="useTemplate">
@@ -294,12 +382,23 @@ async function post(f: NonNullable<typeof form.value>) {
     </div>
 
     <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
-      <div class="min-w-0 space-y-4">
+      <div class="min-w-0 space-y-4" :inert="locked">
         <div class="card grid gap-4 sm:grid-cols-[1fr_1fr_2fr]">
           <label class="label">Date <input v-model="form.date" type="date" class="input" name="date" required /></label>
-          <label class="label">Reference <input v-model="form.reference" class="input" name="reference" maxlength="100" /></label>
+          <label class="label">Reference <input v-model="form.reference" class="input" name="reference" maxlength="100" @change="findReference" /></label>
           <label class="label">What for <input v-model="form.description" class="input" name="description" maxlength="500" required /></label>
         </div>
+        <section v-if="loading" class="card space-y-3" aria-labelledby="load">
+          <h2 id="load" class="section-title">Load lines from Excel</h2>
+          <p>The first row needs these headings: <strong>{{ headings.join(', ') }}</strong>. Accounts are found by their code. For an account in another currency, add the column <strong>Currency amount</strong>.</p>
+          <label class="label max-w-md">Excel workbook <input type="file" class="input" name="workbook" accept=".xlsx" @change="load" /></label>
+          <p class="hint">This replaces the lines below. Nothing is saved until you save or post the journal.</p>
+          <div v-if="loading.problems.length" role="alert">
+            <p class="font-medium text-destructive">Nothing was loaded. Correct this in Excel, save the file and choose it again.</p>
+            <ul class="mt-1 max-h-60 list-disc overflow-y-auto pl-5"><li v-for="p in loading.problems" :key="p">{{ p }}</li></ul>
+          </div>
+          <button type="button" class="button-plain" @click="loading = undefined">Cancel</button>
+        </section>
         <div class="card p-0!">
           <datalist id="accounts"><option v-for="a in choices" :key="a.id" :value="`${a.code} ${a.name}`" /></datalist>
           <div class="relative overflow-x-auto">
@@ -344,6 +443,7 @@ async function post(f: NonNullable<typeof form.value>) {
             <div class="mr-auto flex flex-wrap gap-2">
               <button type="button" class="button-plain button-small" @click="form.lines.push(lineOf(emptyLine()))"><Plus class="size-4" aria-hidden="true" />Add line</button>
               <button v-if="hidden" type="button" class="button-plain button-small" @click="showAll = true">More dimensions</button>
+              <button v-if="!loading && !locked" type="button" class="button-plain button-small" @click="loading = { problems: [] }"><FileSpreadsheet class="size-4" aria-hidden="true" />Load from Excel</button>
             </div>
             <dl class="flex flex-wrap gap-6 tabular-nums">
               <div><dt class="text-xs text-muted-foreground">Debits</dt><dd class="font-medium">{{ money(debits) }}</dd></div>

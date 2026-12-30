@@ -16,6 +16,8 @@ type PostingSettings struct {
 	Balancing *Balancing `json:"balancing"`
 	// JournalLimit is the largest total of one journal. Empty means no limit.
 	JournalLimit *string `json:"journalLimit"`
+	// TodayIn is the time zone in which a date after today is refused. Empty means that later dates are fine.
+	TodayIn *string `json:"todayIn"`
 }
 
 // ChangedSettings are new settings, with the reason when the balancing changes after the first posting.
@@ -62,6 +64,12 @@ func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) 
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return out, err
 	}
+	zone, err := q.GetTimeZone(s.Context(), companyID)
+	if err == nil {
+		out.TodayIn = &zone
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return out, err
+	}
 	if out.Posted, err = q.HasPostings(s.Context(), companyID); err != nil {
 		return out, err
 	}
@@ -72,7 +80,7 @@ func ReadPostingRules(s *access.Session, companyID int32) (PostingRules, error) 
 	return out, err
 }
 
-// ChangePostingSettings sets the balancing dimension and the largest journal of a company.
+// ChangePostingSettings sets the balancing dimension, the largest journal and the latest date of a company.
 func ChangePostingSettings(s *access.Session, companyID int32, in ChangedSettings) error {
 	q := queries(s)
 	reason, err := cleanText(in.Reason, 500)
@@ -114,6 +122,24 @@ func ChangePostingSettings(s *access.Session, companyID int32, in ChangedSetting
 	if err != nil {
 		return err
 	}
+	dates := "any date"
+	if in.TodayIn == nil {
+		err = q.DeleteTimeZone(s.Context(), companyID)
+	} else {
+		known, bad := q.IsTimeZone(s.Context(), *in.TodayIn)
+		if bad != nil {
+			return bad
+		}
+		if !known {
+			return access.Refuse(access.Invalid, "Choose a time zone from the list.")
+		}
+		dates = "no date after today in " + *in.TodayIn
+		err = q.SetTimeZone(s.Context(), financedb.SetTimeZoneParams{CompanyID: companyID, TimeZone: *in.TodayIn})
+	}
+	if err != nil {
+		return err
+	}
+	limit += ", " + dates
 	if same := in.Balancing == old.Balancing || (in.Balancing != nil && old.Balancing != nil && *in.Balancing == *old.Balancing); old.Posted && !same {
 		if reason == "" {
 			return access.Refuse(access.Invalid, "This company already has postings. Give a reason for changing how they balance.")

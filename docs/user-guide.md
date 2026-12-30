@@ -13,6 +13,7 @@ You need your organisation code, your email, your password and the 6-digit code 
 
 - The **menu** is at the side and shows the pages you may open. The button at the left of the top bar puts it away or brings it back. On a phone, that button opens the menu.
 - The button at the right of the top bar changes the **colours**: automatic, light or dark. Automatic follows your computer or phone.
+- The **bell** shows how many notifications you have not read. Press it to see them, and press one to open what it is about.
 - **Sign out** is the button next to your name, at the bottom of the menu.
 - When something is saved, a short message appears at the bottom right. It goes away by itself. Long work shows a window with a count and a percentage.
 
@@ -78,6 +79,7 @@ Open **Finance setup** and choose the company. Everything that steers its postin
 
 - **Balancing dimension** makes every value of a dimension, such as every branch, balance by itself. Choose a **Clearing account** for it. Every line then needs a branch. When a journal crosses branches, the system adds the clearing lines. Once something is posted, a change needs a reason, and earlier journals keep their lines.
 - **Largest journal** stops typing mistakes, such as a nil too many.
+- **Refuse dates after today** stops a wrong month or year. Choose the time zone that says when a new day starts.
 - **Add rule** says what lines need for a dimension. Choose one account, a group, or all accounts. The nearest rule counts.
 
 | Rule | A line |
@@ -103,6 +105,14 @@ A journal records what no other page does, such as a correction.
 | Finish later, or let a colleague post it | **Save draft**. A draft has no number and is not in the books |
 | Correct a posted journal | Open it, press **Reverse** and give a reason. This posts the opposite, and the first journal stays as it is. Then post the right one |
 | Post something like it again | Open it and press **Copy** |
+| Print a voucher to sign | Open it and press **Print** |
+
+### Lines from Excel
+
+1. In Excel, put the headings in the first row: Account, Note, Debit, Credit, and a column for each dimension, such as Branch. For an account in another currency, add Currency amount.
+2. On **New journal**, press **Load from Excel** and choose the workbook. It must be an `.xlsx` file. Only its first sheet is read.
+3. If something does not fit, nothing is loaded, and the page names each row to correct.
+4. Look at the lines, then press **Save draft** or **Post journal**. Nothing is saved before that.
 
 ### Templates
 
@@ -114,14 +124,58 @@ A batch holds the drafts that belong together, such as the rent of all shops.
 
 1. On **Journals**, press **New batch** and type a name.
 2. Press **Add journal** in the batch, fill it in and press **Save draft**. Repeat this for each journal.
-3. Press **Check**. It tries every journal and saves nothing.
+3. Press **Check**. It tries every journal, saves nothing, and points out references that were used before.
 4. Press **Post all**. A window shows how far it is. You can press **Stop** at any time and go on later.
 
 Each journal is posted by itself, so colleagues can go on working. A journal with a problem stays in the batch, and the window says why. The empty batch can be used again.
 
 ### Good to know
 
+If a posted journal already has the same reference, **Before you post** names it. You can still post. What changed after a draft was saved, such as an account that is switched off, counts when you post it.
+
 A journal can be reversed once. In a month that is **Adjusting**, you need the permission **Post adjustments**. If your role is limited to a branch, you can post only lines of that branch and see only those lines. You can post 30 single journals in a minute.
+
+## Approvals
+
+Approval means that a second person agrees before a document counts. It is off until someone sets it up. Journals use it first, and later documents will follow.
+
+### Ask for approval
+
+1. On **New journal**, press **Send for approval**. Add a message if you like, and press **Send**. For a whole batch, press **Send for approval** in the batch.
+2. While the journal waits, it cannot change. To change it, open the request and press **Withdraw**.
+3. The bell tells you the result. When it is approved, open the draft and press **Post journal**, or **Post all** in the batch.
+
+If you change an approved journal, the approval ends and you must send it again. Without an approval that it needs, a journal cannot be posted in any way.
+
+### Answer a request
+
+Open **Approvals**, or press the bell. Open a request to see what was sent.
+
+| To | Do this |
+| --- | --- |
+| Agree | **Approve** |
+| Agree to many at once | Choose them in the list and press **Approve chosen** |
+| Send it back | **Reject**, and say what must change |
+| Let someone else answer this one | **Pass to a colleague**, and give a reason. Your colleague then answers for you |
+
+You cannot approve what you prepared or sent yourself. A user and the colleague who answers for them count as one person.
+
+### When you are away
+
+Open **Substitutes**, choose a colleague and the days, and press **Save**. On those days your colleague can answer everything that waits for you, and the records show that it was for you. Someone who manages approvals can do this for others, such as a colleague who is ill.
+
+### Set it up
+
+You need the permission **Manage approvals**. Open **Approval setup** and press **Add flow**.
+
+1. Give the flow a name. Say which documents it is for: a company, an amount, a branch or other dimension value, or the role of the sender.
+2. Add the steps in order. For each one, choose the approvers: users, a role, or the manager of the sender. Set managers at the bottom of the page.
+3. **Remind after days** repeats the notification until someone answers. Under **joins after**, an approver is asked only when the step has waited that long, for example the director after three days.
+4. Select **Only for some of these documents** for a step that is not always needed, such as one for large amounts.
+
+The first active flow that fits a document counts, so put exceptions above the general rule. A flow without steps means that no approval is needed. A role that is limited to a branch approves only documents whose every line is in that branch.
+
+If a request says **Nobody can answer**, open it and press **Add an approver**.
 
 ## Trial balance
 
@@ -146,7 +200,7 @@ A long ledger shows 100 lines at a time. Press **Show the next lines** for more.
 
 ## Roles
 
-A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
+A role is a list of what its users may do. **Administrator** can do everything and cannot be changed. **Auditor** can see activity. For finance staff, make a role with **Manage accounts**, **Manage categories and dimensions** and **Manage fiscal years and periods**. Someone who enters journals needs **Post journals**. Someone who reads balances and their lines needs **See the ledger**. Keep **Post adjustments** and **Manage finance setup** for senior staff. Give **Manage approvals** to someone who does not enter journals, because it decides who must approve them. **See all approvals** is for reading only. Give **Reopen closed periods** only to those who may change a month that is already reported. Press **Add role** to make your own. A change to a role works at once for everyone who has it.
 
 ## Users
 
@@ -165,4 +219,4 @@ You cannot change your own access, or give more access than you have. Keep at le
 
 ## Activity
 
-**Activity** shows sign-ins, posted and reversed journals, and changes to users, roles, companies, accounts, categories, dimensions, finance setup, fiscal years and periods. Nobody can change these records.
+**Activity** shows sign-ins, posted and reversed journals, approvals and rejections, substitutes, and changes to users, roles, companies, accounts, categories, dimensions, finance setup, approval setup, fiscal years and periods. Nobody can change these records.

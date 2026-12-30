@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, expect, test } from 'vitest'
+import { strToU8, zipSync } from 'fflate'
+import { beforeEach, expect, test, vi } from 'vitest'
 import type { Account, DimensionRule, Entry, Journal, PostingRules } from '../api'
 import { dayName, money, plain, ruleFor, shown, toUnits } from '../journals'
 import { router } from '../router'
@@ -14,7 +15,7 @@ const accounts: Account[] = [
   { ...account, id: 6, code: '6100', name: 'Rent', parentId: 5 },
   { ...account, id: 7, code: '6200', name: 'Old rent', parentId: 5, active: false },
 ]
-const noRules: PostingRules = { balancing: null, journalLimit: null, posted: false, rules: [] }
+const noRules: PostingRules = { balancing: null, journalLimit: null, todayIn: null, posted: false, rules: [] }
 const rule = (id: number, accountId: number | null, name: string, valueId: number | null = null): DimensionRule => ({ id, accountId, dimensionId: 3, rule: name, valueId })
 const status = (name: string) => [{ id: 1, starts: '2026-01-01', ends: '2026-01-31', periods: [{ id: 1, number: 1, starts: '2026-01-01', ends: '2026-01-31', status: name }] }]
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   answers['GET companies/5/journals'] = { body: [] }
   answers['GET companies/5/journal-drafts'] = { body: [] }
   answers['GET companies/5/journal-batches'] = { body: [] }
+  answers['GET companies/5/journal-approval'] = { body: { on: false } }
   answers['GET companies/5/journal-templates'] = { body: [] }
   answers['GET companies/5/journals/9'] = { body: journal }
 })
@@ -231,7 +233,7 @@ test('someone who only sees journals gets no buttons to change them', async () =
   answers['GET me'] = { body: { ...me, permissions: [], companies: [{ ...me.companies[0], permissions: ['journals.view'] }] } }
   const page = await open('/journals/9?company=5')
   expect(page.text()).toContain('JV-00001')
-  expect(page.findAll('main button, main a').map((b) => b.text())).toEqual(['All journals'])
+  expect(page.findAll('main button, main a').map((b) => b.text())).toEqual(['All journals', 'Print'])
   expect(sent.some((s) => s.address.includes('drafts'))).toBe(false)
 })
 
@@ -297,7 +299,7 @@ test('changes the settings and rules of a company', async () => {
   await page.get('[name=clearing]').setValue(1)
   await page.get('[name=limit]').setValue('500,000')
   await submit(page)
-  expect(lastSent()?.body).toEqual({ balancing: { dimensionId: 3, clearingAccountId: 1 }, journalLimit: '500000', reason: '' })
+  expect(lastSent()?.body).toEqual({ balancing: { dimensionId: 3, clearingAccountId: 1 }, journalLimit: '500000', todayIn: null, reason: '' })
   expect(page.text()).toContain('Settings saved')
   await press(page, 'Add rule')
   await page.get('[name=rule]').setValue('default')
@@ -376,4 +378,72 @@ test('asks for a reason to change how a company with postings balances', async (
   await page.get('[name=reason]').setValue('New clearing account')
   await submit(page)
   expect(lastSent()?.body).toMatchObject({ reason: 'New clearing account', balancing: { clearingAccountId: 6 } })
+})
+
+const choose = async (page: Page, file: Uint8Array) => {
+  const input = page.get('[name=workbook]')
+  Object.defineProperty(input.element, 'files', { value: [{ arrayBuffer: async () => file.slice().buffer }], configurable: true })
+  await input.trigger('change')
+  await vi.waitFor(() => expect(page.find('[aria-labelledby=load] [role=alert]').exists() || !page.find('[name=workbook]').exists()).toBe(true))
+}
+const sheet = (rows: (string | number)[][]) => {
+  const cell = (v: string | number) => (typeof v === 'number' ? `<c><v>${v}</v></c>` : `<c t="inlineStr"><is><t>${v}</t></is></c>`)
+  return zipSync({
+    'xl/workbook.xml': strToU8('<workbook xmlns="m" xmlns:r="r"><sheets><sheet r:id="a"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships xmlns="x"><Relationship Id="a" Target="/xl/worksheets/s.xml"/></Relationships>'),
+    'xl/worksheets/s.xml': strToU8(`<worksheet xmlns="m">${rows.map((r) => `<row>${r.map(cell).join('')}</row>`).join('')}</worksheet>`),
+  })
+}
+
+test('loads lines from Excel into the page, and saves nothing', async () => {
+  const page = await rentJournal()
+  await press(page, 'Load from Excel')
+  expect(page.get('[aria-labelledby=load]').text()).toContain('Account, Note, Debit, Credit, Branch')
+  await choose(page, sheet([['Account', 'Debit', 'Credit'], [6100, 'x', '']]))
+  expect(page.get('[aria-labelledby=load] [role=alert]').text()).toContain('Row 2: x is not an amount')
+  expect((field(page, 'Debit of line 1').element as HTMLInputElement).value).toBe('1,000.00') // as typed before
+  await choose(page, sheet([['Account', 'Debit', 'Credit', 'Branch'], [6100, 12.5, '', 'MSA'], [1010, '', 12.5, '']]))
+  expect((field(page, 'Debit of line 1').element as HTMLInputElement).value).toBe('12.50')
+  expect(findings(page)).toEqual(['Debits equal credits', 'January 2026 is open'])
+  expect(page.text()).toContain('2 lines loaded')
+  expect(lastSent()).toBeUndefined()
+})
+
+test('warns about a reference that was used before', async () => {
+  answers['GET companies/5/journal-reference?text=R%201'] = { body: { id: 9, number: 'JV-00001', date: '2026-01-31' } }
+  const page = await rentJournal()
+  await type(page, { 'Credit of line 2': '1000' })
+  await page.get('[name=reference]').setValue('R 1')
+  await page.get('[name=reference]').trigger('change')
+  await flushPromises()
+  expect(findings(page)).toContain('JV-00001 of 31 Jan 2026 has the same reference. You can still post this one')
+  expect(postButton(page).attributes('disabled')).toBeUndefined()
+  await page.get('[name=reference]').setValue('R 2')
+  expect(findings(page)).toHaveLength(2)
+})
+
+test('points out a date after today when the company refuses those', async () => {
+  answers['GET companies/5/posting-rules'] = { body: { ...noRules, todayIn: 'Africa/Nairobi' } }
+  const page = await rentJournal()
+  await page.get('[name=date]').setValue('2199-01-31')
+  expect(findings(page)).toContain('This date is after today, and your company does not allow that')
+})
+
+test('prints a voucher', async () => {
+  const print = vi.fn()
+  vi.stubGlobal('print', print)
+  const page = await open('/journals/9')
+  await press(page, 'Print')
+  expect(print).toHaveBeenCalled()
+  expect(page.text()).toContain('Approved by')
+})
+
+test('refuses dates after today in the chosen time zone', async () => {
+  answers['PUT companies/5/posting-rules'] = {}
+  const page = await open('/finance-setup')
+  expect(page.find('[name=time-zone]').exists()).toBe(false)
+  await page.get('[name=refuse-later]').setValue(true)
+  await page.get('[name=time-zone]').setValue('Africa/Nairobi')
+  await submit(page)
+  expect(lastSent()?.body).toMatchObject({ todayIn: 'Africa/Nairobi' })
 })

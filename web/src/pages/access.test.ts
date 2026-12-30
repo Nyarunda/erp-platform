@@ -50,7 +50,7 @@ test('shows only what the user may do', async () => {
   const page = await open('/users') // not allowed, so the first page opens
   expect(page.get('h1').text()).toBe('Welcome, Asha')
   expect(page.text()).toContain('First company')
-  expect(menu(page)).toEqual(['Home', 'Activity'])
+  expect(menu(page)).toEqual(['Home', 'Approvals', 'Substitutes', 'Activity'])
 })
 
 test('sets up a sign-in from the link', async () => {

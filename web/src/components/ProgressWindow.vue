@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useProgress } from '../stores/progress'
 
 const progress = useProgress()
+const warnings = computed(() => progress.job?.problems.filter((p) => p.warning).length ?? 0)
+const wrong = computed(() => (progress.job?.problems.length ?? 0) - warnings.value)
 const box = useTemplateRef('box')
 watch(
   () => !!progress.job,
@@ -34,12 +36,13 @@ function keepInside(event: KeyboardEvent) {
       <div role="status">
         <p v-if="!progress.running">
           {{ progress.job.state === 'stopped' ? 'Stopped.' : 'Finished.' }}
-          {{ progress.job.problems.length ? `${progress.job.problems.length} with a problem.` : 'No problems.' }}
+          {{ wrong ? `${wrong} with a problem.` : 'No problems.' }}
+          {{ warnings ? `${warnings} to look at.` : '' }}
         </p>
       </div>
       <ul v-if="progress.job.problems.length" class="min-h-0 divide-y divide-border overflow-y-auto rounded-lg border border-border">
         <li v-for="(p, i) in progress.job.problems" :key="i" class="px-3 py-2">
-          <span class="block font-medium">{{ p.name }}</span><span class="text-destructive">{{ p.text }}</span>
+          <span class="block font-medium">{{ p.name }}</span><span :class="p.warning ? 'text-warning' : 'text-destructive'">{{ p.text }}</span>
         </li>
       </ul>
       <div class="flex justify-end">

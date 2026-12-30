@@ -1,8 +1,11 @@
-import { BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Users } from '@lucide/vue'
+import { BadgeCheck, BookOpen, Building2, CalendarDays, ChartNoAxesGantt, History, House, Layers, ListTree, NotebookPen, Scale, Settings, ShieldCheck, Stamp, UserRoundCheck, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AccountsPage from './pages/AccountsPage.vue'
 import ActivityPage from './pages/ActivityPage.vue'
+import ApprovalPage from './pages/ApprovalPage.vue'
+import ApprovalSetupPage from './pages/ApprovalSetupPage.vue'
+import ApprovalsPage from './pages/ApprovalsPage.vue'
 import CategoriesPage from './pages/CategoriesPage.vue'
 import CompaniesPage from './pages/CompaniesPage.vue'
 import DimensionsPage from './pages/DimensionsPage.vue'
@@ -13,11 +16,13 @@ import JournalsPage from './pages/JournalsPage.vue'
 import LedgerPage from './pages/LedgerPage.vue'
 import NewJournalPage from './pages/NewJournalPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
+import NotificationsPage from './pages/NotificationsPage.vue'
 import PeriodsPage from './pages/PeriodsPage.vue'
 import RolesPage from './pages/RolesPage.vue'
 import SetUpPage from './pages/SetUpPage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import StatusPage from './pages/StatusPage.vue'
+import SubstitutesPage from './pages/SubstitutesPage.vue'
 import TrialBalancePage from './pages/TrialBalancePage.vue'
 import UsersPage from './pages/UsersPage.vue'
 import { useSession } from './stores/session'
@@ -46,6 +51,10 @@ declare module 'vue-router' {
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: HomePage, meta: { menu: 'Home', icon: House } },
+  { path: '/approvals', component: ApprovalsPage, meta: { menu: 'Approvals', icon: BadgeCheck } },
+  { path: '/approvals/:id(\\d+)', component: ApprovalPage },
+  { path: '/substitutes', component: SubstitutesPage, meta: { menu: 'Substitutes', icon: UserRoundCheck } },
+  { path: '/notifications', component: NotificationsPage },
   { path: '/journals', component: JournalsPage, meta: { menu: 'Journals', group: 'Finance', icon: NotebookPen, permission: 'journals.view' } },
   { path: '/journals/new', component: NewJournalPage, meta: { permission: 'journals.post' } },
   { path: '/journals/:id(\\d+)', component: JournalPage, meta: { permission: 'journals.view' } },
@@ -59,6 +68,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/companies', component: CompaniesPage, meta: { menu: 'Companies', group: 'Set-up', icon: Building2, permission: 'companies.manage' } },
   { path: '/users', component: UsersPage, meta: { menu: 'Users', group: 'Set-up', icon: Users, permission: 'users.manage' } },
   { path: '/roles', component: RolesPage, meta: { menu: 'Roles', group: 'Set-up', icon: ShieldCheck, permission: 'roles.manage' } },
+  { path: '/approval-setup', component: ApprovalSetupPage, meta: { menu: 'Approval setup', group: 'Set-up', icon: Stamp, permission: 'approvals.manage' } },
   { path: '/activity', component: ActivityPage, meta: { menu: 'Activity', group: 'Set-up', icon: History, permission: 'activity.view' } },
   { path: '/sign-in', component: SignInPage, meta: { open: true, bare: true, full: true } },
   { path: '/set-up', component: SetUpPage, meta: { open: true, bare: true } },

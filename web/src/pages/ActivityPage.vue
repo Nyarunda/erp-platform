@@ -62,13 +62,26 @@ const actions: Record<string, string> = {
   'journal_template.added': 'Journal template added',
   'journal_template.changed': 'Journal template changed',
   'journal_template.removed': 'Journal template removed',
+  'approval.sent': 'Sent for approval',
+  'approval.approved': 'Approved',
+  'approval.rejected': 'Rejected',
+  'approval.withdrawn': 'Approval withdrawn',
+  'approval.passed': 'Approval passed on',
+  'approval.approver_added': 'Approver added',
+  'approval_flow.added': 'Approval flow added',
+  'approval_flow.changed': 'Approval flow changed',
+  'approval_flow.removed': 'Approval flow removed',
+  'approval_flow.ordered': 'Approval flows put in order',
+  'manager.changed': 'Manager changed',
+  'substitute.added': 'Substitute chosen',
+  'substitute.removed': 'Substitute removed',
 }
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
   <h1 class="page-title">Activity</h1>
-  <p class="mt-2 text-muted-foreground">Sign-ins, postings, and changes to access and setup, newest first. These records cannot be changed.</p>
+  <p class="mt-2 text-muted-foreground">Sign-ins, postings, approvals, and changes to access and setup, newest first. These records cannot be changed.</p>
   <ErrorNote :text="error" />
   <div v-if="list.length" class="card mt-6 overflow-x-auto p-0!">
     <table class="table">

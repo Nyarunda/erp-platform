@@ -92,6 +92,12 @@ export function today(): string {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
 }
 
+/** Today in a time zone, such as Africa/Nairobi. */
+export function todayIn(timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  return ['year', 'month', 'day'].map((type) => parts.find((p) => p.type === type)!.value).join('-')
+}
+
 const words = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 /** A date in words, such as 1 Jul 2026. */

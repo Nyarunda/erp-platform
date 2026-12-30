@@ -420,6 +420,51 @@ func TestReverseOnce(t *testing.T) {
 	l.same("balances", l.balances(), "")
 }
 
+// Two postings that make the same two sets in opposite order must not each wait for the other.
+func TestNewSetsInOppositeOrder(t *testing.T) {
+	l := newLedger(t)
+	a, b := []int32{l.values["MSA"], l.values["LOANS"]}, []int32{l.values["NBO"], l.values["LOANS"]}
+	set := func(tx pgx.Tx, values []int32) error {
+		_, err := tx.Exec(ctx, "SELECT get_dimension_set($1)", values)
+		return err
+	}
+	var other errgroup.Group
+	err := l.db.InTenant(ctx, 1, func(first pgx.Tx) error {
+		if err := set(first, a); err != nil {
+			return err
+		}
+		process := make(chan int32, 1)
+		other.Go(func() error {
+			return l.db.InTenant(ctx, 1, func(second pgx.Tx) error {
+				var pid int32
+				err := second.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid)
+				process <- pid
+				if err != nil {
+					return err
+				}
+				if err := set(second, b); err != nil {
+					return err
+				}
+				return set(second, a)
+			})
+		})
+		pid := <-process
+		waits := false
+		for start := time.Now(); !waits; time.Sleep(5 * time.Millisecond) {
+			if time.Since(start) > 10*time.Second {
+				return fmt.Errorf("the second posting does not wait for the first")
+			}
+			if err := first.QueryRow(ctx, "SELECT cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&waits); err != nil {
+				return err
+			}
+		}
+		return set(first, b)
+	})
+	l.must(err)
+	l.must(other.Wait())
+	l.same("sets", l.text("SELECT count(*)::text FROM dimension_sets"), "2")
+}
+
 func (l *ledger) rule(account, dimension, rule, value string) {
 	l.t.Helper()
 	l.must(l.exec(`INSERT INTO dimension_rules (tenant_id, company_id, account_id, dimension_id, rule, value_id)

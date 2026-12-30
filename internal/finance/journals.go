@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/nyarunda/erp-platform/internal/access"
+	"github.com/nyarunda/erp-platform/internal/approval"
 	"github.com/nyarunda/erp-platform/internal/finance/financedb"
 )
 
@@ -190,7 +191,7 @@ func PostJournal(s *access.Session, companyID int32, in NewJournal) (JournalRef,
 	if err != nil {
 		return JournalRef{}, err
 	}
-	return postJournal(s, companyID, key, in)
+	return postJournal(s, companyID, key, in, approvedOnly)
 }
 
 // PostDraft posts a draft as it is. A second request gives the journal that the first one made.
@@ -213,19 +214,71 @@ func PostDraft(s *access.Session, companyID int32, draft DraftVersion, check boo
 	}
 	in := NewJournal{JournalText: list[0].JournalText, Draft: &draft}
 	if !check {
-		return postJournal(s, companyID, key, in)
+		return postJournal(s, companyID, key, in, approvedOnly)
 	}
-	trial, err := s.Tx().Begin(s.Context()) // a savepoint
-	if err != nil {
-		return JournalRef{}, err
-	}
-	if _, err := postJournal(s, companyID, key, in); err != nil {
-		return JournalRef{}, err // the whole request is undone
-	}
-	return JournalRef{}, trial.Rollback(s.Context())
+	return JournalRef{}, tryJournal(s, companyID, key, in, func(*access.Session, approval.Document) error { return nil })
 }
 
-func postJournal(s *access.Session, companyID int32, key string, in NewJournal) (JournalRef, error) {
+// DraftCheck is what a check of a draft that can be posted still points out.
+type DraftCheck struct {
+	Warning string `json:"warning"`
+}
+
+// CheckDraft tries to post a draft, saves nothing, and warns when its reference was used before.
+func CheckDraft(s *access.Session, companyID int32, draft DraftVersion) (DraftCheck, error) {
+	list, err := listDrafts(s, companyID, &draft.ID)
+	if err != nil {
+		return DraftCheck{}, err
+	}
+	if len(list) == 0 {
+		return DraftCheck{}, errDraftChanged
+	}
+	if _, err := PostDraft(s, companyID, draft, true); err != nil {
+		return DraftCheck{}, err
+	}
+	used, err := FindReference(s, companyID, list[0].Reference)
+	if err != nil || used == nil {
+		return DraftCheck{}, err
+	}
+	return DraftCheck{fmt.Sprintf("%s has the same reference, %s. You can still post this one.", used.Number, list[0].Reference)}, nil
+}
+
+// UsedReference is an earlier journal with the same reference.
+type UsedReference struct {
+	JournalRef
+	Date string `json:"date"`
+}
+
+// FindReference returns the latest posted journal with this reference that the user may see and
+// that is not reversed, or nil.
+func FindReference(s *access.Session, companyID int32, reference string) (*UsedReference, error) {
+	reach, everything := s.Reach(access.SeeJournals, companyID)
+	found, err := queries(s).FindReference(s.Context(), financedb.FindReferenceParams{CompanyID: companyID,
+		Reference: strings.TrimSpace(reference), Reach: reach, Everything: everything})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &UsedReference{*journalRef(&found.BatchID, &found.SourceID), found.Day}, nil
+}
+
+// tryJournal posts a journal and undoes it.
+func tryJournal(s *access.Session, companyID int32, key string, in NewJournal, approve approve) error {
+	return s.Try(func() error {
+		_, err := postJournal(s, companyID, key, in, approve)
+		return err
+	})
+}
+
+// approve looks at a journal as it is written to the ledger, and refuses it by an error.
+type approve func(*access.Session, approval.Document) error
+
+// approvedOnly refuses a journal that needs an approval and has none for exactly this content.
+func approvedOnly(s *access.Session, d approval.Document) error { return approval.Require(s, d) }
+
+func postJournal(s *access.Session, companyID int32, key string, in NewJournal, approve approve) (JournalRef, error) {
 	if err := cleanJournal(&in.JournalText); err != nil {
 		return JournalRef{}, err
 	}
@@ -236,18 +289,28 @@ func postJournal(s *access.Session, companyID int32, key string, in NewJournal) 
 	if err != nil {
 		return JournalRef{}, err
 	}
+	var document approval.Document
 	return post(s, companyID, in.Date, func(q *financedb.Queries, class string) (int64, error) {
 		id, err := q.PostJournal(s.Context(), financedb.PostJournalParams{CompanyID: companyID, UserID: s.User(), Key: key,
 			Day: in.Date, Class: class, Reference: in.Reference, Description: in.Description, Lines: lines})
-		if err != nil || in.Draft == nil {
+		if err != nil {
 			return id, err
 		}
 		if isNew, err := q.IsPostedNow(s.Context(), financedb.IsPostedNowParams{CompanyID: companyID, BatchID: id}); err != nil || !isNew {
 			return id, err
 		}
+		if document, err = journalDocument(s, companyID, id, in); err != nil {
+			return id, err
+		}
+		if err := approve(s, document); err != nil || in.Draft == nil {
+			return id, err
+		}
 		// When a colleague posts the same draft now, this waits for them and then finds nothing.
 		return id, removeDraft(s, companyID, in.Draft.ID, &in.Draft.Version)
 	}, func(ref JournalRef, company string) error {
+		if err := approval.Finish(s, document, ref.Number); err != nil {
+			return err
+		}
 		return s.Record("journal.posted", "%s: %s, %s", company, ref.Number, in.Date)
 	})
 }
@@ -436,6 +499,9 @@ type Draft struct {
 	NewDraft
 	SavedAt time.Time `json:"savedAt"`
 	SavedBy string    `json:"savedBy"`
+	// Approval is the newest request for approval, if the draft was ever sent.
+	Approval   *approval.State `json:"approval"`
+	preparedBy []int32
 }
 
 // ChangedDraft is a draft with the version that the user started from.
@@ -460,9 +526,21 @@ func listDrafts(s *access.Session, companyID int32, only *int32) ([]Draft, error
 	if err != nil {
 		return nil, err
 	}
-	list := []Draft{}
+	var ids []string
 	for _, d := range rows {
-		draft := Draft{DraftVersion: DraftVersion{d.DraftID, d.Version}, NewDraft: NewDraft{BatchID: d.JournalBatchID}, SavedAt: d.SavedAt.Time, SavedBy: d.SavedBy}
+		ids = append(ids, fmt.Sprint(d.DraftID))
+	}
+	states, err := approval.States(s, journalKind, companyID, ids)
+	if err != nil {
+		return nil, err
+	}
+	list := []Draft{}
+	for i, d := range rows {
+		draft := Draft{DraftVersion: DraftVersion{d.DraftID, d.Version}, NewDraft: NewDraft{BatchID: d.JournalBatchID}, SavedAt: d.SavedAt.Time, SavedBy: d.SavedBy,
+			preparedBy: []int32{d.CreatedByID, d.SavedByID}}
+		if state, sent := states[ids[i]]; sent {
+			draft.Approval = &state
+		}
 		if err := json.Unmarshal(d.Content, &draft.JournalText); err != nil {
 			return nil, fmt.Errorf("read draft %d: %w", d.DraftID, err)
 		}
@@ -499,6 +577,9 @@ func ChangeDraft(s *access.Session, companyID, id int32, in ChangedDraft) error 
 			return err
 		}
 	}
+	if err := freeDraft(s, companyID, id, len(old) == 1 && !sameText(old[0].JournalText, content)); err != nil {
+		return err
+	}
 	changed, err := queries(s).UpdateDraft(s.Context(), financedb.UpdateDraftParams{CompanyID: companyID, DraftID: id, JournalBatchID: in.BatchID,
 		Version: in.Version, Content: content, UserID: s.User(), Everything: seesAllDrafts(s, companyID)})
 	if err == nil && changed == 0 {
@@ -509,6 +590,9 @@ func ChangeDraft(s *access.Session, companyID, id int32, in ChangedDraft) error 
 
 // RemoveDraft removes a draft.
 func RemoveDraft(s *access.Session, companyID, id int32) error {
+	if err := freeDraft(s, companyID, id, true); err != nil {
+		return err
+	}
 	return removeDraft(s, companyID, id, nil)
 }
 

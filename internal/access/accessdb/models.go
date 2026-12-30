@@ -47,6 +47,112 @@ type Activity struct {
 	Detail     string
 }
 
+type ApprovalAnswer struct {
+	TenantID   int32
+	RequestID  int32
+	StepNo     int32
+	UserID     int32
+	ForUserID  *int32
+	IsApproval bool
+	Comment    string
+	AnsweredAt pgtype.Timestamptz
+}
+
+type ApprovalFlow struct {
+	TenantID     int32
+	FlowID       int32
+	Kind         string
+	Name         string
+	Place        int32
+	IsActive     bool
+	AllowOwn     bool
+	CompanyID    *int32
+	AmountFrom   pgtype.Numeric
+	AmountBelow  pgtype.Numeric
+	ValueID      *int32
+	SenderRoleID *int32
+}
+
+type ApprovalPass struct {
+	TenantID  int32
+	RequestID int32
+	StepNo    int32
+	UserID    int32
+	ToUserID  int32
+	Reason    string
+	PassedAt  pgtype.Timestamptz
+}
+
+type ApprovalRequest struct {
+	TenantID    int32
+	RequestID   int32
+	Kind        string
+	CompanyID   int32
+	DocumentID  string
+	Title       string
+	Amount      pgtype.Numeric
+	Currency    string
+	Places      []byte
+	Picture     []byte
+	ContentHash []byte
+	Note        string
+	FlowName    string
+	AllowOwn    bool
+	SenderID    int32
+	PreparedBy  []int32
+	SentAt      pgtype.Timestamptz
+	Status      string
+	StepNo      int32
+	StepSince   pgtype.Timestamptz
+	RemindedAt  pgtype.Timestamptz
+	EndedAt     pgtype.Timestamptz
+	Result      string
+}
+
+type ApprovalRequestApprover struct {
+	TenantID   int32
+	ApproverID int32
+	RequestID  int32
+	StepNo     int32
+	UserID     *int32
+	RoleID     *int32
+	RoleName   *string
+	AfterDays  int32
+	NotifiedAt pgtype.Timestamptz
+}
+
+type ApprovalRequestStep struct {
+	TenantID   int32
+	RequestID  int32
+	StepNo     int32
+	Name       string
+	Needed     int32
+	RemindDays *int32
+}
+
+type ApprovalStep struct {
+	TenantID     int32
+	FlowID       int32
+	StepNo       int32
+	Name         string
+	Needed       int32
+	RemindDays   *int32
+	AmountFrom   pgtype.Numeric
+	AmountBelow  pgtype.Numeric
+	ValueID      *int32
+	SenderRoleID *int32
+}
+
+type ApprovalStepApprover struct {
+	TenantID   int32
+	ApproverID int32
+	FlowID     int32
+	StepNo     int32
+	UserID     *int32
+	RoleID     *int32
+	AfterDays  int32
+}
+
 type BalancingDimension struct {
 	TenantID          int32
 	CompanyID         int32
@@ -61,6 +167,12 @@ type Company struct {
 	Code      string
 	Name      string
 	Currency  string
+}
+
+type DateLimit struct {
+	TenantID  int32
+	CompanyID int32
+	TimeZone  string
 }
 
 type Dimension struct {
@@ -225,6 +337,18 @@ type JournalTemplate struct {
 	Content    []byte
 }
 
+type Notification struct {
+	TenantID       int32
+	NotificationID int64
+	UserID         int32
+	CreatedAt      pgtype.Timestamptz
+	Subject        string
+	Title          string
+	Detail         string
+	Link           string
+	ReadAt         pgtype.Timestamptz
+}
+
 type Period struct {
 	TenantID  int32
 	CompanyID int32
@@ -266,6 +390,15 @@ type Session struct {
 	LastUsedAt pgtype.Timestamptz
 }
 
+type Substitute struct {
+	TenantID     int32
+	AbsenceID    int32
+	UserID       int32
+	SubstituteID int32
+	StartsAt     pgtype.Timestamptz
+	EndsAt       pgtype.Timestamptz
+}
+
 type Tenant struct {
 	TenantID  int32
 	Code      string
@@ -286,4 +419,10 @@ type User struct {
 	SetupExpiresAt pgtype.Timestamptz
 	FailedAttempts int32
 	LastAttemptAt  pgtype.Timestamptz
+}
+
+type UserManager struct {
+	TenantID  int32
+	UserID    int32
+	ManagerID int32
 }

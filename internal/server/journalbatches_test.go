@@ -1,13 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/nyarunda/erp-platform/internal/access"
+	"github.com/nyarunda/erp-platform/internal/approval"
 	"github.com/nyarunda/erp-platform/internal/finance"
 )
 
@@ -124,6 +128,10 @@ func TestCheckSavesNothing(t *testing.T) {
 	s, _ := newShop(t)
 	good := s.draft(nil, line(s.rent, "10", ""), line(s.bank, "", "10"))
 	bad := s.draft(nil, line(s.rent, "10", ""), line(s.debtors, "", "10"))
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
 	s.send("POST", s.postOf(good), tryDraft{1, true}, nil)
 	if status := s.send("POST", s.postOf(good), tryDraft{1, true}, nil); status != 200 {
 		t.Errorf("check a good draft: %d", status)
@@ -134,6 +142,9 @@ func TestCheckSavesNothing(t *testing.T) {
 	}
 	if got := list[finance.Draft](s.browser, s.path+"/journal-drafts"); len(got) != 2 {
 		t.Errorf("a check removed a draft: %+v", got)
+	}
+	if strings.Contains(log.String(), "journal.posted") {
+		t.Error("a check is in the server log as a posting")
 	}
 	var ref finance.JournalRef
 	if s.send("POST", s.postOf(good), tryDraft{1, false}, &ref); ref.Number != "JV-00001" {
@@ -212,4 +223,119 @@ func TestJournalTemplates(t *testing.T) {
 	s.save("DELETE", address, nil)
 	s.refused("DELETE", address, nil, 404, "does not exist")
 	s.recorded("journal_template.added", "journal_template.changed", "journal_template.removed")
+}
+
+// journalFlow makes ben approve the journals that fit.
+func (s *shop) journalFlow(ben *browser, on approval.Conditions) {
+	s.t.Helper()
+	s.save("POST", "/api/approval-flows", approval.Flow{Kind: "journal", Name: fmt.Sprint("Flow ", s.key()), Active: true, CompanyID: &s.id,
+		Conditions: on, Steps: []approval.Step{step("Check", 1, user(ben))}})
+}
+
+func (s *shop) sendDraft(d finance.DraftVersion) (out finance.Sent) {
+	s.t.Helper()
+	if status := s.send("POST", fmt.Sprint(s.path, "/journal-drafts/", d.ID, "/send"), finance.SentDraft{Version: d.Version, Note: "Please"}, &out); status != 200 {
+		s.t.Fatalf("send draft %d: %d", d.ID, status)
+	}
+	return out
+}
+
+func TestJournalNeedsApproval(t *testing.T) {
+	s, _ := newShop(t)
+	ben := s.colleague("ben", nil, nil)
+	lines := []finance.JournalLine{line(s.rent, "100", "", s.nairobi), line(s.bank, "", "100")}
+	var state finance.JournalApproval
+	if s.send("GET", s.path+"/journal-approval", nil, &state); state.On {
+		t.Error("approval is on before anyone set it up")
+	}
+	free := s.draft(nil, lines...)
+	if got := s.sendDraft(free); got.RequestID != 0 {
+		t.Errorf("a journal without a rule got request %d", got.RequestID)
+	}
+	s.send("POST", s.postOf(free), tryDraft{Version: 1}, &finance.JournalRef{})
+
+	s.journalFlow(ben, approval.Conditions{})
+	if s.send("GET", s.path+"/journal-approval", nil, &state); !state.On {
+		t.Error("the page does not know that journals need approval")
+	}
+	s.refused("POST", s.path+"/journals", s.journal(lines...), 422, "approv")
+	draft := s.draft(nil, lines...)
+	s.refused("POST", s.postOf(draft), tryDraft{Version: 1}, 422, "approv")
+	if status := s.send("POST", s.postOf(draft), tryDraft{1, true}, nil); status != 200 { // it only tries the journal
+		t.Errorf("a check needs an approval: %d", status)
+	}
+
+	bad := s.draft(nil, line(s.rent, "10", ""), line(s.bank, "", "9"))
+	s.refused("POST", fmt.Sprint(s.path, "/journal-drafts/", bad.ID, "/send"), finance.SentDraft{Version: 1}, 422, "are not equal")
+	s.refused("POST", fmt.Sprint(s.path, "/journal-drafts/", draft.ID, "/send"), finance.SentDraft{Version: 2}, 422, "Someone else")
+
+	sent := s.sendDraft(draft)
+	address := fmt.Sprint(s.path, "/journal-drafts/", draft.ID)
+	change := finance.ChangedDraft{NewDraft: finance.NewDraft{JournalText: s.journal(lines...).JournalText}, Version: 1}
+	s.refused("PUT", address, change, 422, "waiting for approval")
+	s.refused("DELETE", address, nil, 422, "waiting for approval")
+	s.refused("POST", s.postOf(draft), tryDraft{Version: 1}, 422, "waiting for approval")
+	seen := ben.read(sent.RequestID)
+	if seen.Amount.String() != "100" || len(seen.Picture.Rows) != 2 || seen.Picture.Rows[0][2] != "Branch: Nairobi" || seen.Picture.Rows[1][4] != "100" {
+		t.Errorf("the approver sees %+v", seen)
+	}
+	ben.approve(sent.RequestID, 1)
+	if got := list[finance.Draft](s.browser, s.path+"/journal-drafts"); got[0].Approval == nil && got[1].Approval == nil {
+		t.Errorf("no draft shows its approval: %+v", got)
+	}
+
+	// Writing the same amount in another way is no change.
+	change.Lines = []finance.JournalLine{line(s.rent, "100.00", "", s.nairobi), line(s.bank, "", "100.0")}
+	s.save("PUT", address, change)
+	draft.Version, change.Version = 2, 2
+	if got := ben.read(sent.RequestID); got.Status != "approved" {
+		t.Errorf("after saving the same journal the request is %s", got.Status)
+	}
+	// Another amount needs another approval, whether the draft is changed or posted with other lines.
+	other := s.journal(line(s.rent, "900", "", s.nairobi), line(s.bank, "", "900"))
+	other.Draft = &draft
+	s.refused("POST", s.path+"/journals", other, 422, "approv")
+	change.Lines = []finance.JournalLine{line(s.rent, "900", "", s.nairobi), line(s.bank, "", "900")}
+	s.save("PUT", address, change)
+	s.refused("POST", s.postOf(draft), tryDraft{Version: 3}, 422, "approv")
+	draft.Version = 3
+	request := s.sendDraft(draft).RequestID
+	ben.approve(request, 1)
+	var first, again finance.JournalRef
+	s.send("POST", s.postOf(draft), tryDraft{Version: 3}, &first)
+	s.send("POST", s.postOf(draft), tryDraft{Version: 3}, &again)
+	if first.Number != "JV-00002" || first != again {
+		t.Errorf("got %+v and %+v", first, again)
+	}
+	if done := ben.read(request); done.Status != "finished" || done.Result != first.Number {
+		t.Errorf("after posting the request is %s with %q", done.Status, done.Result)
+	}
+}
+
+// TestDefaultValueCountsForApproval leaves a branch empty that posting fills in.
+func TestDefaultValueCountsForApproval(t *testing.T) {
+	s, _ := newShop(t)
+	ben := s.colleague("ben", nil, nil)
+	s.journalFlow(ben, approval.Conditions{ValueID: &s.coast.ID})
+	s.post(s.browser, s.journal(line(s.rent, "10", "", s.nairobi), line(s.bank, "", "10", s.nairobi)))
+	s.save("POST", s.path+"/dimension-rules", finance.DimensionRule{DimensionID: s.mombasa.DimensionID, Rule: "default", ValueID: &s.mombasa.ID})
+	s.refused("POST", s.path+"/journals", s.journal(line(s.rent, "10", ""), line(s.bank, "", "10")), 422, "approv")
+}
+
+// TestAmountLimitUsesTheJournalTotal checks that the limit looks at what is posted, not at what a page says.
+func TestAmountLimitUsesTheJournalTotal(t *testing.T) {
+	s, _ := newShop(t)
+	ben := s.colleague("ben", nil, nil)
+	s.journalFlow(ben, approval.Conditions{AmountFrom: amount("1000")})
+	below := []finance.JournalLine{line(s.rent, "600", ""), line(s.rent, "399.99", ""), line(s.bank, "", "999.99")}
+	small := s.draft(nil, below...)
+	if got := s.sendDraft(small); got.RequestID != 0 {
+		t.Error("a journal below the limit needs an approval")
+	}
+	s.post(s.browser, s.journal(below...))
+	split := []finance.JournalLine{line(s.rent, "600", ""), line(s.rent, "400", ""), line(s.bank, "", "1000")}
+	s.refused("POST", s.path+"/journals", s.journal(split...), 422, "approv")
+	if got := ben.read(s.sendDraft(s.draft(nil, split...)).RequestID); got.Amount.String() != "1000" {
+		t.Errorf("the approver sees %s", got.Amount)
+	}
 }
